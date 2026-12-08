@@ -11,6 +11,9 @@
 [ext_resource type="Script" path="res://scripts/ui/hud.gd" id="9_hud"]
 [ext_resource type="Script" path="res://scripts/world/shore_lights.gd" id="10_lights"]
 [ext_resource type="Script" path="res://scripts/turtle/clutch.gd" id="11_clutch"]
+[ext_resource type="Script" path="res://scripts/world/night.gd" id="12_night"]
+[ext_resource type="Script" path="res://scripts/hazards/ghost_crabs.gd" id="13_crabs"]
+[ext_resource type="Script" path="res://scripts/hazards/seabirds.gd" id="14_birds"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
 shader = ExtResource("2_sky")
@@ -58,11 +61,26 @@ beach = NodePath("../Beach")
 script = ExtResource("10_lights")
 beach = NodePath("../Beach")
 
-[node name="Clutch" type="Node3D" parent="." node_paths=PackedStringArray("beach", "sea", "lights")]
+[node name="Night" type="Node" parent="."]
+script = ExtResource("12_night")
+
+[node name="GhostCrabs" type="Node3D" parent="." node_paths=PackedStringArray("beach")]
+script = ExtResource("13_crabs")
+beach = NodePath("../Beach")
+
+[node name="Seabirds" type="Node3D" parent="." node_paths=PackedStringArray("beach", "night")]
+script = ExtResource("14_birds")
+beach = NodePath("../Beach")
+night = NodePath("../Night")
+
+[node name="Clutch" type="Node3D" parent="." node_paths=PackedStringArray("beach", "sea", "lights", "night", "crabs", "birds")]
 script = ExtResource("11_clutch")
 beach = NodePath("../Beach")
 sea = NodePath("../Sea")
 lights = NodePath("../ShoreLights")
+night = NodePath("../Night")
+crabs = NodePath("../GhostCrabs")
+birds = NodePath("../Seabirds")
 
 [node name="Turtle" type="Node3D" parent="."]
 script = ExtResource("5_turtle")

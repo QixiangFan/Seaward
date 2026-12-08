@@ -13,6 +13,7 @@ extends Node
 ##   --seed=<n>              make the clutch the same every run
 ##   --start=<x>,<z>         start the hatchling here instead of the nest
 ##   --heading=<degrees>     start facing this way (0 = the sea, 180 = the dunes)
+##   --night-start=<seconds> start the night's clock here (60 = first light, 180 = sunrise)
 ##   --hide-ui               hide the HUD (clean screenshots)
 ##   --report                print SEAWARD_EVENT lines and a SEAWARD_REPORT {json} line
 ##   --quit-on-finish        quit when a run ends

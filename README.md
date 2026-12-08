@@ -8,7 +8,7 @@ A short 3D game about a green sea turtle hatchling's first night: digging out of
 
 Roughly one hatchling in a thousand survives to adulthood. The game is meant for all ages, for schools and conservation events, and every danger in it is a real one.
 
-**Status:** early development. Stage 2 is playable: 100 hatchlings from ten nests crawl for the sea on a moonlit beach, while the lights of a hotel and promenade behind the dunes draw many of them the wrong way.
+**Status:** early development. Stage 3 is playable: 100 hatchlings from ten nests crawl for the sea on a moonlit beach. The lights of a hotel and promenade behind the dunes draw many of them the wrong way. Ghost crabs wait at their burrows, holes, tyre ruts and fishing line trap the unlucky, and when dawn comes the gulls arrive and the sand heats up. Each way of being lost ends with a short fact card.
 
 ### Running it
 
@@ -24,9 +24,9 @@ The project uses the Compatibility renderer so the same build runs in web browse
 
 - `tools/synth_audio.gd` generates the sounds in `audio/`: `godot --headless --path . -s tools/synth_audio.gd`
 - `tools/subset_font.py` rebuilds the font subsets in `fonts/` after the text in `i18n/strings.csv` changes (needs Python with `fonttools`).
-- `tests/test_world.gd` checks the terrain, sea and obstacle maths: `godot --headless --path . -s tests/test_world.gd`
+- `tests/test_world.gd` checks the terrain, sea, obstacle and hazard maths, and runs whole clutches: `godot --headless --path . -s tests/test_world.gd`
 - A whole run with the autopilot, printing a JSON report: `godot --headless --path . --fixed-fps 60 -- --autopilot --skip-title --report --quit-on-finish` (add `--lights=off` to compare)
-- `tools/sim_clutch.gd` runs a whole night's hatchlings without graphics and prints how many reach the sea with the lights on and off; the light brightness in `scripts/world/shore_lights.gd` was tuned with it: `godot --headless --path . -s tools/sim_clutch.gd`
+- `tools/sim_clutch.gd` runs a whole night's hatchlings without graphics and prints how many reach the sea with the lights on and off, and what the rest were lost to; the light brightness and the hazards were tuned with it: `godot --headless --path . -s tools/sim_clutch.gd`
 - `scripts/dev/dev_tools.gd` lists the other command-line options (screenshots, start position and so on).
 - The facts the game states, with their sources, are in [docs/facts.md](docs/facts.md).
 
@@ -40,7 +40,7 @@ The code is released under the [MIT License](LICENSE). Third-party assets keep t
 
 现实中，大约一千只幼龟里只有一只能活到成年。这款游戏面向全年龄，适合学校和海洋保护活动使用，游戏里的每一种危险都是真实存在的。
 
-**进度：** 早期开发。阶段 2 已经可以玩：月光下，10 个巢穴里的 100 只小海龟一起爬向大海，沙丘后面酒店和步道的灯光会把其中很多只引向错误的方向。
+**进度：** 早期开发。阶段 3 已经可以玩：月光下，10 个巢穴里的 100 只小海龟一起爬向大海。沙丘后面酒店和步道的灯光会把其中很多只引向错误的方向；鬼蟹守在洞口，沙坑、车辙和渔线会困住运气不好的小海龟；天快亮时海鸥飞来，沙子也越来越烫。每一种死因都会弹出一张简短的知识卡片。
 
 ### 如何运行
 
@@ -56,9 +56,9 @@ The code is released under the [MIT License](LICENSE). Third-party assets keep t
 
 - `tools/synth_audio.gd` 生成 `audio/` 里的音效：`godot --headless --path . -s tools/synth_audio.gd`
 - `i18n/strings.csv` 里的文字改动后，用 `tools/subset_font.py` 重新生成 `fonts/` 里的字体子集（需要装了 `fonttools` 的 Python）。
-- `tests/test_world.gd` 检查地形、海浪和障碍物的计算：`godot --headless --path . -s tests/test_world.gd`
+- `tests/test_world.gd` 检查地形、海浪、障碍物和各种危险的计算，并跑几窝完整的小海龟：`godot --headless --path . -s tests/test_world.gd`
 - 让自动驾驶完整跑一遍，并输出 JSON 报告：`godot --headless --path . --fixed-fps 60 -- --autopilot --skip-title --report --quit-on-finish`（加上 `--lights=off` 可以对比关灯的情况）
-- `tools/sim_clutch.gd` 不开画面跑完一整夜的小海龟，统计开灯和关灯时各有多少只到达大海；`scripts/world/shore_lights.gd` 里的灯光亮度就是用它调出来的：`godot --headless --path . -s tools/sim_clutch.gd`
+- `tools/sim_clutch.gd` 不开画面跑完一整夜的小海龟，统计开灯和关灯时各有多少只到达大海、其余的死于什么原因；灯光亮度和各种危险的强度都是用它调出来的：`godot --headless --path . -s tools/sim_clutch.gd`
 - 其他命令行选项（截图、起点位置等）列在 `scripts/dev/dev_tools.gd` 的开头。
 - 游戏里讲到的知识和出处列在 [docs/facts.md](docs/facts.md)。
 

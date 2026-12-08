@@ -4,7 +4,7 @@ extends Camera3D
 ## beach looks as big as it must feel to a 5 cm animal. Also frames the title
 ## shot, the swim out to sea, and the look back at the beach from the water.
 
-enum Mode { TITLE, FOLLOW, OUTRO, OVERVIEW }
+enum Mode { TITLE, FOLLOW, OUTRO, OVERVIEW, HOLD }
 
 const BACK := 0.3
 const UP := 0.085
@@ -33,6 +33,10 @@ var _blend := 0.0
 var _clock := 0.0
 var _eye := Vector3.ZERO
 var _look := Vector3.ZERO
+var _hold_from := Vector3.ZERO
+var _hold_dir := Vector3.BACK
+var _hold_distance := 0.5
+var _hold_rise := 0.2
 
 
 func setup(p_turtle: Turtle, p_beach: Beach, p_sea: Sea) -> void:
@@ -67,6 +71,18 @@ func outro() -> void:
 
 func overview() -> void:
 	mode = Mode.OVERVIEW
+
+
+## Stops following and keeps the turtle in view while a predator takes it,
+## easing back to [param distance] behind where it was and [param rise] up.
+func hold(distance := 0.5, rise := 0.2) -> void:
+	mode = Mode.HOLD
+	_hold_from = turtle.global_position
+	var back := _eye - _hold_from
+	back.y = 0.0
+	_hold_dir = back.normalized() if back.length_squared() > 1e-4 else Vector3.BACK
+	_hold_distance = distance
+	_hold_rise = rise
 
 
 func _follow_points() -> Array[Vector3]:
@@ -118,6 +134,10 @@ func _process(delta: float) -> void:
 			var rate := 1.0 - exp(-0.7 * delta)
 			_eye = _eye.lerp(eye, rate)
 			_look = _look.lerp(look, rate)
+		Mode.HOLD:
+			var eye := _hold_from + _hold_dir * _hold_distance + Vector3.UP * _hold_rise
+			_eye = _eye.lerp(eye, 1.0 - exp(-2.5 * delta))
+			_look = _look.lerp(turtle.global_position, 1.0 - exp(-4.0 * delta))
 	var ground := beach.height_at(_eye.x, _eye.z) + MIN_CLEARANCE
 	if mode == Mode.OUTRO or mode == Mode.OVERVIEW:
 		ground = maxf(ground, sea.level() + 0.08)

@@ -2,7 +2,8 @@ extends Node3D
 ## Runs one night on the beach: the title shot, the clutch's crawl, losing a
 ## hatchling and carrying on as a sibling, reaching the sea, the look back at the
 ## rest of the clutch, and the end card. Owns the wiring between the world, the
-## clutch, the player's turtle, the camera and the HUD.
+## night's clock, the predators, the clutch, the player's turtle, the camera and
+## the HUD.
 
 enum Phase { TITLE, PLAYING, LOSING, CARD, OUTRO, OVERVIEW, END }
 
@@ -16,6 +17,19 @@ const OVERVIEW_LIMIT := 40.0
 ## The moon hangs low over the sea, a little to the left of straight ahead.
 const MOON_ELEVATION_DEG := 21.0
 const MOON_AZIMUTH_DEG := 14.0
+## Watching a predator take the player's hatchling before the screen fades.
+const TAKEN_WATCH := 1.0
+## The card for each way of being lost: title, fact.
+const CARDS := {
+	Hatchling.Cause.LIGHTS: ["LOST_LIGHTS_TITLE", "FACT_LIGHTS"],
+	Hatchling.Cause.CRAB: ["LOST_CRAB_TITLE", "FACT_CRAB"],
+	Hatchling.Cause.BIRD: ["LOST_BIRD_TITLE", "FACT_BIRD"],
+	Hatchling.Cause.TRAPPED: ["LOST_TRAPPED_TITLE", "FACT_HOLES"],
+	Hatchling.Cause.TANGLED: ["LOST_TANGLED_TITLE", "FACT_LITTER"],
+	Hatchling.Cause.SUN: ["LOST_SUN_TITLE", "FACT_SUN"],
+}
+## How far from a burrow the crab's eyes are worth pointing out (m).
+const EYES_HINT_REACH := 3.2
 
 ## Set before reloading the scene so a restart skips the title.
 static var skip_title := false
@@ -28,7 +42,8 @@ var _made_it := false
 var _outro_left := 0.0
 var _overview_time := 0.0
 var _started_at := 0
-var _light_hint_shown := false
+var _hints_shown := {}
+var _slipping_for := 0.0
 
 @onready var beach: Beach = $Beach
 @onready var sea: Sea = $Sea
@@ -39,17 +54,30 @@ var _light_hint_shown := false
 @onready var surf: SurfAudio = $SurfAudio
 @onready var hud: Hud = $HUD
 @onready var moon: DirectionalLight3D = $Moon
+@onready var night: Night = $Night
+@onready var crabs: GhostCrabs = $GhostCrabs
+@onready var birds: Seabirds = $Seabirds
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for world_node: Node in [beach, sea, lights, clutch, turtle, camera, surf, moon]:
+	for world_node: Node in [beach, sea, lights, night, crabs, birds, clutch, turtle, camera, surf, moon]:
 		world_node.process_mode = Node.PROCESS_MODE_PAUSABLE
 	Engine.time_scale = 1.0
 	InputSetup.ensure_actions()
 	_aim_moon()
-	lights.sky_material = ($WorldEnvironment as WorldEnvironment).environment.sky.sky_material
+	# The dawn recolours the environment and sky; work on a copy, because the
+	# scene's own is shared with the next run after a restart.
+	var world := $WorldEnvironment as WorldEnvironment
+	world.environment = world.environment.duplicate(true)
+	var environment := world.environment
+	lights.sky_material = environment.sky.sky_material
 	lights.lights_on = DevTools.value("lights", "on") != "off"
+	night.environment = environment
+	night.sky_material = environment.sky.sky_material
+	night.light = moon
+	night.lights = lights
+	night.time = DevTools.value("night-start", "0").to_float()
 
 	var size := DevTools.value("clutch", str(Clutch.SIZE)).to_int()
 	var seed_value := DevTools.value("seed", str(randi())).to_int()
@@ -93,7 +121,7 @@ func _make_controller(h: Hatchling) -> RefCounted:
 	if DevTools.has("autopilot"):
 		if DevTools.value("autopilot") == "naive":
 			return TurtleControllers.Naive.new(h)
-		return TurtleControllers.Autopilot.new(h, beach)
+		return TurtleControllers.Autopilot.new(h, beach, crabs, birds)
 	return TurtleControllers.Player.new(h)
 
 
@@ -101,6 +129,7 @@ func _make_controller(h: Hatchling) -> RefCounted:
 func _watch(h: Hatchling) -> void:
 	h.emerged.connect(_on_emerged)
 	h.tired_changed.connect(_on_tired_changed)
+	h.tangled_changed.connect(_on_tangled_changed)
 	h.reached_sea.connect(_on_reached_sea)
 	h.lost.connect(_on_lost)
 
@@ -108,6 +137,7 @@ func _watch(h: Hatchling) -> void:
 func _unwatch(h: Hatchling) -> void:
 	h.emerged.disconnect(_on_emerged)
 	h.tired_changed.disconnect(_on_tired_changed)
+	h.tangled_changed.disconnect(_on_tangled_changed)
 	h.reached_sea.disconnect(_on_reached_sea)
 	h.lost.disconnect(_on_lost)
 
@@ -128,8 +158,27 @@ func _on_emerged() -> void:
 
 
 func _on_tired_changed(is_tired: bool) -> void:
-	if is_tired and _player.rests == 1 and _played == 1:
+	if is_tired and _player.rests == 1 and _played == 1 and _player.tangle <= 0.0:
 		hud.show_hint("TIRED", 4.0)
+
+
+func _on_tangled_changed(is_tangled: bool) -> void:
+	if is_tangled:
+		DevTools.event("player tangled")
+		hud.show_hint("TANGLE_HINT", 6.0)
+	else:
+		DevTools.event("player free after %.1f s" % _player.tangled_time)
+		hud.hide_hint()
+
+
+## Shows the hint [param key] unless it has been shown this night already. One
+## that is not [param urgent] waits until the hint on screen has been read.
+func _hint_once(key: String, seconds: float, urgent := false) -> void:
+	if _hints_shown.has(key) or (hud.is_hint_showing() and not urgent):
+		return
+	_hints_shown[key] = true
+	DevTools.event("hint " + key)
+	hud.show_hint(key, seconds)
 
 
 func _on_reached_sea() -> void:
@@ -142,16 +191,24 @@ func _on_reached_sea() -> void:
 	camera.outro()
 
 
-func _on_lost(_cause: Hatchling.Cause) -> void:
-	DevTools.event("player lost at (%.1f, %.1f)" % [_player.pos.x, _player.pos.y])
+func _on_lost(cause: Hatchling.Cause) -> void:
+	DevTools.event("player lost (%s) at (%.1f, %.1f)" % [_cause_name(cause), _player.pos.x, _player.pos.y])
 	phase = Phase.LOSING
 	hud.show_play_ui(false)
 	hud.hide_hint()
+	if cause == Hatchling.Cause.CRAB or cause == Hatchling.Cause.BIRD:
+		# Back off enough to see what happens: a gull carries its catch high.
+		if cause == Hatchling.Cause.BIRD:
+			camera.hold(1.6, 0.45)
+		else:
+			camera.hold(0.55, 0.2)
+		await get_tree().create_timer(TAKEN_WATCH).timeout
 	await hud.fade_to(1.0, LOSE_FADE).finished
 	# Hold the night still while the card is read.
 	get_tree().paused = true
 	phase = Phase.CARD
-	hud.show_lost_card("LOST_LIGHTS_TITLE", "FACT_LIGHTS", clutch.nearest_active(_player.pos) != null)
+	var card: Array = CARDS.get(cause, CARDS[Hatchling.Cause.LIGHTS])
+	hud.show_lost_card(card[0], card[1], clutch.nearest_active(_player.pos) != null)
 	if DevTools.automated():
 		await get_tree().create_timer(2.5).timeout
 		_carry_on()
@@ -199,20 +256,29 @@ func _begin_overview() -> void:
 func _finish() -> void:
 	phase = Phase.END
 	Engine.time_scale = 1.0
-	hud.show_end(_made_it, clutch.hatchlings.size(), clutch.reached, clutch.lost, clutch.remaining(), _played)
+	hud.show_end(_made_it, clutch.hatchlings.size(), clutch.reached, clutch.lost_by, clutch.remaining(), _played)
+	var causes := {}
+	for cause: Hatchling.Cause in clutch.lost_by:
+		causes[_cause_name(cause)] = clutch.lost_by[cause]
 	DevTools.finished({
 		"result": "reached_sea" if _made_it else "lost",
 		"hatchlings_played": _played,
 		"clutch": clutch.hatchlings.size(),
 		"reached": clutch.reached,
 		"lost": clutch.lost,
+		"causes": causes,
 		"still_out": clutch.remaining(),
+		"night_time": snappedf(night.time, 0.1),
 		"lights": lights.lights_on,
 		"crawl_time": snappedf(_player.crawl_time, 0.01),
 		"rests": _player.rests,
 		"end": [snappedf(_player.pos.x, 0.01), snappedf(_player.pos.y, 0.01)],
 		"wall_seconds": snappedf((Time.get_ticks_msec() - _started_at) / 1000.0, 0.01),
 	})
+
+
+static func _cause_name(cause: Hatchling.Cause) -> String:
+	return (Hatchling.Cause.keys()[cause] as String).to_lower()
 
 
 ## Average x of the siblings still crawling, nearest the sea counting most.
@@ -247,12 +313,7 @@ func _process(delta: float) -> void:
 			var toward := Hatchling.heading_towards(_player.instinct)
 			var right_of_heading := wrapf(_player.heading - toward, -PI, PI)
 			hud.set_instinct(right_of_heading, _player.clarity, _player.artificial)
-			# Crawling well away from the sea while the lights pull: say so, once.
-			if not _light_hint_shown and _player.is_crawling() and _player.effort > 0.5 \
-					and _player.artificial > 0.42 and absf(wrapf(_player.heading, -PI, PI)) > 1.0:
-				_light_hint_shown = true
-				DevTools.event("light hint")
-				hud.show_hint("LIGHT_HINT", 7.0)
+			_check_hints(delta)
 		Phase.OUTRO:
 			_outro_left -= delta
 			if _outro_left <= 0.0:
@@ -262,6 +323,29 @@ func _process(delta: float) -> void:
 			_overview_time += delta / Engine.time_scale
 			if clutch.remaining() == 0 or _overview_time > OVERVIEW_LIMIT:
 				_finish()
+	if phase != Phase.TITLE:
+		hud.set_dawn(night.progress(), night.dawn())
+
+
+## Points out each danger the first time the player meets it.
+func _check_hints(delta: float) -> void:
+	if not _player.is_crawling():
+		return
+	var h := _player
+	# Crawling well away from the sea while the lights pull.
+	if h.effort > 0.5 and h.artificial > 0.42 and absf(wrapf(h.heading, -PI, PI)) > 1.0:
+		_hint_once("LIGHT_HINT", 7.0)
+	_slipping_for = _slipping_for + delta if h.slipping else 0.0
+	if _slipping_for > 0.5:
+		_hint_once("HOLE_HINT", 6.0, true)
+	if crabs.threat_to(h).x != INF:
+		_hint_once("CRAB_RUN_HINT", 4.0, true)
+	elif crabs.watching_near(h.pos, EYES_HINT_REACH):
+		_hint_once("CRAB_EYES_HINT", 7.0)
+	if birds.any_here():
+		_hint_once("BIRD_HINT", 8.0)
+	elif night.has_begun_dawn():
+		_hint_once("DAWN_HINT", 6.0)
 
 
 func _unhandled_input(event: InputEvent) -> void:

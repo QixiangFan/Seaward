@@ -43,6 +43,9 @@ const HALO_SHADER := preload("res://shaders/halo.gdshader")
 		lights_on = value
 		_apply_lights_on()
 
+## Multiplies the glow over the sea; it grows as the dawn comes (set by Night).
+var sea_boost := 1.0
+
 var _sources: Array[Vector4] = []
 var _generated: Node3D
 var _window_material: ShaderMaterial
@@ -69,10 +72,11 @@ func sense(p: Vector2) -> Vector4:
 			var brightness := s.w / (d.length_squared() + s.z * s.z)
 			art += d.normalized() * brightness
 			art_sum += brightness
-	var total := art + SEA_DIR.normalized() * SEA_GLOW
+	var sea := SEA_GLOW * sea_boost
+	var total := art + SEA_DIR.normalized() * sea
 	var art_len := art.length()
 	return Vector4(total.normalized().x, total.normalized().y,
-			art_len / (art_len + SEA_GLOW), total.length() / (art_sum + SEA_GLOW))
+			art_len / (art_len + sea), total.length() / (art_sum + sea))
 
 
 func build() -> void:

@@ -9,11 +9,15 @@ extends RefCounted
 
 signal emerged
 signal tired_changed(is_tired: bool)
+signal tangled_changed(is_tangled: bool)
 signal reached_sea
 signal lost(cause: Cause)
 
-enum State { BURIED, EMERGING, CRAWLING, IN_SEA, LOST, GONE }
-enum Cause { NONE, LIGHTS }
+## LOST: will not reach the sea and fades out. TAKEN: carried off by a predator,
+## which moves it from then on.
+enum State { BURIED, EMERGING, CRAWLING, IN_SEA, LOST, TAKEN, GONE }
+## Why a hatchling did not reach the sea.
+enum Cause { NONE, LIGHTS, CRAB, BIRD, TRAPPED, TANGLED, SUN }
 
 const RADIUS := 0.028
 const CRAWL_SPEED := 0.22       # m/s on flat dry sand
@@ -31,6 +35,19 @@ const WET_DEPTH := 0.012        # water this deep over the sand counts as the se
 const SWIM_SPEED := 0.45
 ## How hard the brightest direction turns a crawling hatchling (rad/s at most).
 const PULL_RATE := 2.5
+## Climbing: up to STEEP the slope only slows the hatchling down; beyond its
+## limit (rise per metre over its body length) it slides back. Sprinting digs in
+## harder, and climbing at a slant makes any slope gentler.
+const STEEP := 0.22
+const CLIMB_CRAWL := 0.45
+const CLIMB_SPRINT := 0.9
+## Caught in fishing line, a hatchling frees itself by wriggling: turning one way,
+## then the other. Each wriggle costs this much stamina. Once free, the line
+## cannot catch it again for UNTANGLE_GRACE seconds.
+const WRIGGLE_STAMINA := 0.04
+const UNTANGLE_GRACE := 4.0
+## A hatchling that gives out where it is lies still this long before fading.
+const STILL_TIME := 1.2
 ## Seconds a hatchling stays visible after it is lost or has swum off.
 const LOST_WALK := 4.0
 const SWIM_AWAY := 5.0
@@ -55,11 +72,22 @@ var crawl_time := 0.0
 var distance := 0.0
 ## Individual differences: crawling speed and how strongly light pulls it.
 var vigor := 1.0
+## How steep a wall this hatchling can climb, relative to the player's.
+var strength := 1.0
 var light_bias := 1.0
 
 var throttle := 0.0
 var steer := 0.0  # +1 turns right
 var sprint := false
+## Multiplies the stamina spent crawling; the sand heats up towards dawn.
+var heat := 1.0
+## True while the slope ahead is too steep and the hatchling slides back.
+var slipping := false
+## How much fishing line still holds it (0 = free), how long it has been held,
+## and how much each wriggle loosens it.
+var tangle := 0.0
+var tangled_time := 0.0
+var wriggle_power := 0.16
 
 ## What the hatchling's eyes say: the brightest direction (unit, x/z), how much
 ## of that brightness is artificial (0–1) and how clear the direction is (0–1).
@@ -78,6 +106,10 @@ var height := 0.0
 var _speed := 0.0
 var _timer := 0.0
 var _sense_in := 0.0
+var _tangle_grace := 0.0
+var _tangle_heading := 0.0
+var _last_wriggle := 0.0
+var _twist := 0.0
 
 
 func _init(p_beach: Beach, p_sea: Sea, p_lights: ShoreLights, start: Vector2, start_heading: float) -> void:
@@ -128,6 +160,46 @@ func is_visible() -> bool:
 	return state != State.BURIED and state != State.GONE
 
 
+## Ground velocity (x, z) while crawling.
+func velocity() -> Vector2:
+	return forward_2d() * _speed if state == State.CRAWLING and tangle <= 0.0 else Vector2.ZERO
+
+
+## The hatchling will not reach the sea, because of [param why]. It fades out.
+func lose(why: Cause) -> void:
+	if state == State.IN_SEA or state == State.LOST or state == State.TAKEN or state == State.GONE:
+		return
+	var was_buried := state == State.BURIED
+	state = State.GONE if was_buried else State.LOST
+	cause = why
+	_end_struggle()
+	_timer = 0.0
+	lost.emit(cause)
+
+
+## A predator has caught the hatchling; it sets [member pos], [member height],
+## [member heading] and [member up] from now on, and calls [method vanish].
+func take(why: Cause) -> void:
+	if not is_active():
+		return
+	state = State.TAKEN
+	cause = why
+	_end_struggle()
+	_timer = 0.0
+	lost.emit(cause)
+
+
+func vanish() -> void:
+	state = State.GONE
+
+
+func _end_struggle() -> void:
+	tired = false
+	slipping = false
+	tangle = 0.0
+	_speed = 0.0
+
+
 func step(delta: float) -> void:
 	match state:
 		State.EMERGING:
@@ -144,8 +216,11 @@ func step(delta: float) -> void:
 		State.IN_SEA:
 			_swim(delta)
 		State.LOST:
-			_wander_off(delta)
-	if state != State.GONE:
+			_fade_out(delta)
+		State.TAKEN:
+			effort = 1.0
+			stroke += delta * 3.0
+	if state != State.GONE and state != State.TAKEN:
 		var ground_up := Vector3.UP if state == State.IN_SEA else beach.normal_at(pos.x, pos.y)
 		up = up.lerp(ground_up, 1.0 - exp(-12.0 * delta)).normalized()
 
@@ -163,6 +238,19 @@ func _crawl(delta: float) -> void:
 	if _sense_in <= 0.0:
 		_sense_in = SENSE_INTERVAL
 		_sense()
+	_tangle_grace -= delta
+	if tangle <= 0.0 and _tangle_grace <= 0.0:
+		var strength := beach.tangle_at(pos)
+		if strength > 0.0:
+			tangle = strength
+			tangled_time = 0.0
+			_tangle_heading = heading
+			_last_wriggle = 0.0
+			_speed = 0.0
+			tangled_changed.emit(true)
+	if tangle > 0.0:
+		_struggle(delta)
+		return
 	var moving := throttle > 0.1 and not tired
 	heading -= steer * TURN_RATE * (1.0 if moving else 0.7) * delta
 	if moving:
@@ -171,27 +259,19 @@ func _crawl(delta: float) -> void:
 		heading += PULL_RATE * clarity * light_bias * sin(error) * delta
 	var forward := forward_2d()
 	var target_speed := 0.0
+	slipping = false
 	if moving:
 		var sprinting := sprint and stamina > 0.0
-		var grade := beach.gradient_at(pos.x, pos.y).dot(forward)
-		var slope_factor := clampf(1.0 - grade * 2.5, 0.45, 1.25)
 		var firm := height < Sea.max_level() + 0.02
-		target_speed = CRAWL_SPEED * vigor * throttle * slope_factor * beach.slow_factor(pos) \
-				* (SPRINT_FACTOR if sprinting else 1.0) * (FIRM_SAND_FACTOR if firm else 1.0)
+		target_speed = CRAWL_SPEED * vigor * throttle * _slope_factor(forward, sprinting) \
+				* beach.slow_factor(pos) * (SPRINT_FACTOR if sprinting else 1.0) \
+				* (FIRM_SAND_FACTOR if firm else 1.0)
 		stroke += STROKES_PER_SECOND * (1.4 if sprinting else 1.0) * delta
-		stamina -= (STAMINA_SPRINT if sprinting else STAMINA_CRAWL) * delta
+		_use_stamina((STAMINA_SPRINT if sprinting else STAMINA_CRAWL) * heat * delta)
 	else:
-		stamina += STAMINA_REGEN * delta
+		_use_stamina(-STAMINA_REGEN / heat * delta)
 		# Let the flippers come to rest at the end of a stroke.
 		stroke = move_toward(stroke, roundf(stroke), delta)
-	stamina = clampf(stamina, 0.0, 1.0)
-	if not tired and stamina <= 0.0:
-		tired = true
-		rests += 1
-		tired_changed.emit(true)
-	elif tired and stamina >= RECOVER_AT:
-		tired = false
-		tired_changed.emit(false)
 
 	_speed = lerpf(_speed, target_speed, 1.0 - exp(-8.0 * delta))
 	effort = lerpf(effort, 1.0 if moving else 0.0, 1.0 - exp(-6.0 * delta))
@@ -208,11 +288,57 @@ func _crawl(delta: float) -> void:
 		_timer = 0.0
 		reached_sea.emit()
 	elif beach.is_lost_zone(pos):
-		state = State.LOST
-		cause = Cause.LIGHTS
+		lose(Cause.LIGHTS)
+
+
+## Speed multiplier for the slope ahead: below 1 uphill, above 1 downhill, and
+## negative (sliding back, [member slipping]) where it is too steep to climb.
+func _slope_factor(forward: Vector2, sprinting: bool) -> float:
+	var grade := beach.slope_along(pos, forward)
+	if grade <= STEEP:
+		return clampf(1.0 - grade * 2.5, 0.45, 1.25)
+	var limit := maxf((CLIMB_SPRINT if sprinting else CLIMB_CRAWL) * strength, STEEP + 0.05)
+	if grade < limit:
+		return lerpf(0.45, 0.12, (grade - STEEP) / (limit - STEEP))
+	slipping = true
+	return -lerpf(0.15, 0.6, smoothstep(limit, limit + 0.3, grade))
+
+
+## Spends (or, when negative, recovers) stamina and tires out at zero.
+func _use_stamina(amount: float) -> void:
+	stamina = clampf(stamina - amount, 0.0, 1.0)
+	if not tired and stamina <= 0.0:
+		tired = true
+		rests += 1
+		tired_changed.emit(true)
+	elif tired and stamina >= RECOVER_AT:
 		tired = false
-		_timer = 0.0
-		lost.emit(cause)
+		tired_changed.emit(false)
+
+
+## Held by fishing line: the hatchling can only wriggle, turning one way and then
+## the other, until the line lets go.
+func _struggle(delta: float) -> void:
+	tangled_time += delta
+	slipping = false
+	_speed = 0.0
+	var wanted := signf(steer) if absf(steer) > 0.5 else 0.0
+	if wanted != 0.0 and wanted != _last_wriggle and not tired:
+		_last_wriggle = wanted
+		tangle -= wriggle_power
+		_twist = wanted * 0.4
+		stroke += 0.5
+		_use_stamina(WRIGGLE_STAMINA * heat)
+	else:
+		_use_stamina(-STAMINA_REGEN * 0.5 / heat * delta)
+	_twist = move_toward(_twist, 0.0, delta * 1.5)
+	heading = _tangle_heading + _twist
+	effort = lerpf(effort, 0.2 if tired else 1.0, 1.0 - exp(-6.0 * delta))
+	height = beach.height_at(pos.x, pos.y)
+	if tangle <= 0.0:
+		tangle = 0.0
+		_tangle_grace = UNTANGLE_GRACE
+		tangled_changed.emit(false)
 
 
 ## Moves the hatchling by [param offset] (pushed by a sibling), staying out of
@@ -234,18 +360,25 @@ func _swim(delta: float) -> void:
 			state = State.GONE
 
 
-## A lost hatchling keeps crawling towards the light until it is out of sight.
-func _wander_off(delta: float) -> void:
+## A hatchling lost to the lights keeps crawling towards them until it is out of
+## sight; one that gave out where it was lies still, then fades into the sand.
+func _fade_out(delta: float) -> void:
 	_timer += delta
-	_sense()
-	heading = lerp_angle(heading, heading_towards(instinct), 1.0 - exp(-2.0 * delta))
-	stroke += STROKES_PER_SECOND * delta
-	effort = 1.0
-	pos += forward_2d() * CRAWL_SPEED * 0.8 * delta
+	var hold := STILL_TIME
+	if cause == Cause.LIGHTS:
+		hold = LOST_WALK
+		_sense()
+		heading = lerp_angle(heading, heading_towards(instinct), 1.0 - exp(-2.0 * delta))
+		stroke += STROKES_PER_SECOND * delta
+		effort = 1.0
+		pos += forward_2d() * CRAWL_SPEED * 0.8 * delta
+	else:
+		effort = lerpf(effort, 0.0, 1.0 - exp(-3.0 * delta))
+		stroke = move_toward(stroke, roundf(stroke), delta)
 	height = beach.height_at(pos.x, pos.y)
-	if _timer > LOST_WALK:
-		height -= minf(1.0, (_timer - LOST_WALK) / SINK_TIME) * 0.07
-		if _timer > LOST_WALK + SINK_TIME:
+	if _timer > hold:
+		height -= minf(1.0, (_timer - hold) / SINK_TIME) * 0.07
+		if _timer > hold + SINK_TIME:
 			state = State.GONE
 
 

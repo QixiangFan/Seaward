@@ -1,8 +1,9 @@
 class_name Hud
 extends CanvasLayer
 ## Everything drawn over the 3D view: the title, hints, stamina, the instinct
-## dial, the clutch counter, the card shown when a hatchling is lost, the pause
-## menu and the end panel. Text uses translation keys from i18n/strings.csv.
+## dial, the clutch counter, the time left until sunrise, the card shown when a
+## hatchling is lost, the pause menu and the end panel. Text uses translation
+## keys from i18n/strings.csv.
 
 signal restart_requested
 signal resume_requested
@@ -16,6 +17,24 @@ const STAMINA_LOW := Color(0.98, 0.55, 0.42)
 ## Instinct colours: the moonlit sea, and artificial light.
 const MOONLIGHT := Color(0.72, 0.84, 1.0)
 const LAMPLIGHT := Color(1.0, 0.62, 0.3)
+## The countdown bar fills from night blue to sunrise orange.
+const NIGHT_BLUE := Color(0.45, 0.55, 0.85)
+const SUNRISE := Color(1.0, 0.66, 0.38)
+## How each cause is listed on the end panel, and what anyone can do about the
+## ones people cause.
+const CAUSE_KEYS := {
+	Hatchling.Cause.LIGHTS: "END_CAUSE_LIGHTS",
+	Hatchling.Cause.CRAB: "END_CAUSE_CRAB",
+	Hatchling.Cause.BIRD: "END_CAUSE_BIRD",
+	Hatchling.Cause.TRAPPED: "END_CAUSE_TRAPPED",
+	Hatchling.Cause.TANGLED: "END_CAUSE_TANGLED",
+	Hatchling.Cause.SUN: "END_CAUSE_SUN",
+}
+const ACTION_KEYS := {
+	Hatchling.Cause.LIGHTS: "ACTION_LIGHTS",
+	Hatchling.Cause.TRAPPED: "ACTION_HOLES",
+	Hatchling.Cause.TANGLED: "ACTION_LITTER",
+}
 const BOLD := preload("res://fonts/NotoSansSC-Bold.subset.otf")
 const EDGE_GLOW := preload("res://shaders/edge_glow.gdshader")
 
@@ -30,6 +49,8 @@ var _stamina_label: Label
 var _stamina_bar: StaminaBar
 var _dial_box: VBoxContainer
 var _dial: InstinctDial
+var _dawn_box: VBoxContainer
+var _dawn_bar: DawnBar
 var _edge: ColorRect
 var _fade: ColorRect
 var _card: PanelContainer
@@ -41,6 +62,7 @@ var _end_heading: Label
 var _end_clutch: Label
 var _end_lost: Label
 var _end_you: Label
+var _end_actions: VBoxContainer
 var _end_button: Button
 var _pause: PanelContainer
 var _resume_button: Button
@@ -62,6 +84,23 @@ class StaminaBar:
 		if value > 0.01:
 			var fill := Hud.STAMINA_LOW if tired or value < 0.25 else Hud.STAMINA_OK
 			draw_style_box(Hud.rounded(fill, radius), Rect2(Vector2.ZERO, Vector2(maxf(size.y, size.x * value), size.y)))
+
+
+## How much of the night has gone; it warms in colour as the sky pales.
+class DawnBar:
+	extends Control
+
+	var value := 0.0
+	var dawn := 0.0
+
+	func _draw() -> void:
+		var radius := int(size.y * 0.5)
+		draw_style_box(Hud.rounded(Color(1, 1, 1, 0.12), radius), Rect2(Vector2.ZERO, size))
+		if value > 0.01:
+			var fill := Hud.NIGHT_BLUE.lerp(Hud.SUNRISE, dawn)
+			draw_style_box(Hud.rounded(fill, radius), Rect2(Vector2.ZERO, Vector2(maxf(size.y, size.x * value), size.y)))
+		# The sun, waiting at the end of the bar.
+		draw_circle(Vector2(size.x + 9.0, size.y * 0.5), 4.0, Color(Hud.SUNRISE, 0.4 + 0.6 * dawn))
 
 
 ## Where instinct pulls the hatchling, relative to where it faces (top = ahead).
@@ -134,6 +173,19 @@ func _ready() -> void:
 	_counts.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_counts.position = Vector2(28.0, 22.0)
 	root.add_child(_counts)
+
+	_dawn_box = VBoxContainer.new()
+	_dawn_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_dawn_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_dawn_box.position += Vector2(-46.0, 20.0)
+	_dawn_box.add_theme_constant_override("separation", 6)
+	var dawn_label := _label("SUNRISE", 15, DIM)
+	dawn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_dawn_box.add_child(dawn_label)
+	_dawn_bar = DawnBar.new()
+	_dawn_bar.custom_minimum_size = Vector2(170.0, 6.0)
+	_dawn_box.add_child(_dawn_bar)
+	root.add_child(_dawn_box)
 
 	_hint = _panel()
 	# Low on the screen, so it never hides the moon the player steers by.
@@ -212,13 +264,16 @@ func _ready() -> void:
 	end_box.add_child(_end_heading)
 	_end_clutch = _label("", 20, TEXT)
 	end_box.add_child(_end_clutch)
-	_end_lost = _label("", 18, LAMPLIGHT)
+	_end_lost = _wrapped("", 18, LAMPLIGHT, 640.0)
 	end_box.add_child(_end_lost)
 	_end_you = _label("", 17, DIM)
 	end_box.add_child(_end_you)
 	end_box.add_child(_spacer(6))
-	end_box.add_child(_wrapped("FACT_ONE_IN_THOUSAND", 16, DIM, 560.0))
-	end_box.add_child(_wrapped("ACTION_LIGHTS", 16, MOONLIGHT, 560.0))
+	end_box.add_child(_wrapped("FACT_ONE_IN_THOUSAND", 16, DIM, 600.0))
+	end_box.add_child(_label("ACTION_HEADING", 16, MOONLIGHT, true))
+	_end_actions = VBoxContainer.new()
+	_end_actions.add_theme_constant_override("separation", 4)
+	end_box.add_child(_end_actions)
 	end_box.add_child(_spacer(8))
 	_end_button = _button("PLAY_AGAIN", restart_requested.emit)
 	end_box.add_child(_end_button)
@@ -240,6 +295,7 @@ func _ready() -> void:
 
 	_title.visible = false
 	_counts.visible = false
+	_dawn_box.visible = false
 	show_play_ui(false)
 	_card.visible = false
 	_end.visible = false
@@ -269,6 +325,11 @@ func hide_hint() -> void:
 	_hint_left = minf(_hint_left, 0.8)
 
 
+## True while a hint is still being read.
+func is_hint_showing() -> bool:
+	return _hint_left > 0.8
+
+
 func show_play_ui(on: bool) -> void:
 	_controls.visible = on
 	_stamina_box.visible = on
@@ -288,6 +349,15 @@ func set_stamina(value: float, tired: bool) -> void:
 func set_counts(reached: int, lost: int, remaining: int) -> void:
 	_counts.visible = true
 	_counts.text = tr("CLUTCH_COUNTS") % [reached, lost, remaining]
+
+
+## [param progress]: how much of the night has gone; [param dawn]: how far the
+## sky has paled (both 0..1).
+func set_dawn(progress: float, dawn: float) -> void:
+	_dawn_box.visible = not _end.visible
+	_dawn_bar.value = progress
+	_dawn_bar.dawn = dawn
+	_dawn_bar.queue_redraw()
 
 
 ## Updates the instinct dial: [param angle] is where instinct pulls, relative to
@@ -331,14 +401,31 @@ func hide_lost_card() -> void:
 	_card.visible = false
 
 
-func show_end(made_it: bool, total: int, reached: int, lost_to_lights: int, still_out: int, played: int) -> void:
+## [param lost_by] counts the hatchlings lost to each [enum Hatchling.Cause].
+func show_end(made_it: bool, total: int, reached: int, lost_by: Dictionary, still_out: int, played: int) -> void:
 	show_play_ui(false)
 	hide_hint()
+	_dawn_box.visible = false
 	_end_heading.text = "WON_TITLE" if made_it else "NIGHT_OVER"
 	_end_clutch.text = tr("END_CLUTCH") % [total, reached]
-	_end_lost.text = tr("END_LOST_LIGHTS") % lost_to_lights
+	var causes: Array = lost_by.keys().filter(func(c: Hatchling.Cause) -> bool: return lost_by[c] > 0)
+	causes.sort_custom(func(a: Hatchling.Cause, b: Hatchling.Cause) -> bool: return lost_by[a] > lost_by[b])
+	var parts := PackedStringArray()
+	for cause: Hatchling.Cause in causes:
+		parts.append(tr(CAUSE_KEYS[cause]) % lost_by[cause])
 	if still_out > 0:
-		_end_lost.text += "　·　" + tr("END_STILL_OUT") % still_out
+		parts.append(tr("END_STILL_OUT") % still_out)
+	_end_lost.text = "　·　".join(parts)
+	_end_lost.visible = not parts.is_empty()
+	# What anyone can do: about the human causes that cost hatchlings tonight,
+	# the biggest first; about the lights if nothing human did.
+	for child in _end_actions.get_children():
+		child.queue_free()
+	var actions := causes.filter(func(c: Hatchling.Cause) -> bool: return ACTION_KEYS.has(c))
+	if actions.is_empty():
+		actions = [Hatchling.Cause.LIGHTS]
+	for cause: Hatchling.Cause in actions:
+		_end_actions.add_child(_wrapped(ACTION_KEYS[cause], 16, MOONLIGHT, 600.0))
 	if played == 1 and made_it:
 		_end_you.text = "END_FIRST_TRY"
 	else:

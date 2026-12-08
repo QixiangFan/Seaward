@@ -18,7 +18,7 @@ const SIZE := 100
 const HOME_LEAD := 3.0
 const HOME_LATE := 1.5
 const FIRST_NEST := -12.0
-const NEST_INTERVAL := 4.5
+const NEST_INTERVAL := 3.0
 const GROUP_SPREAD := 6.0
 const NEST_RADIUS := 0.12
 ## Siblings further than this from the camera are updated less often; at that
@@ -32,6 +32,10 @@ const STRIDE := 20
 @export var beach: Beach
 @export var sea: Sea
 @export var lights: ShoreLights
+## The night's clock and the predators; each is optional (tests can leave them out).
+@export var night: Night
+@export var crabs: GhostCrabs
+@export var birds: Seabirds
 
 var hatchlings: Array[Hatchling] = []
 ## The hatchling the player controls; drawn by the player's own turtle node.
@@ -40,6 +44,8 @@ var player: Hatchling
 var focus: Node3D
 var reached := 0
 var lost := 0
+## How many were lost to each [enum Hatchling.Cause].
+var lost_by := {}
 var running := false
 
 var _brains: Array = []
@@ -48,6 +54,7 @@ var _clock := 0.0
 var _tick := 0
 var _owed := PackedFloat32Array()
 var _rng := RandomNumberGenerator.new()
+var _sun_up := false
 var _multimesh: MultiMesh
 var _buffer := PackedFloat32Array()
 var _cells := {}
@@ -79,10 +86,12 @@ func setup(size: int, seed_value: int, nests: Array[Vector2]) -> void:
 		if i > 0:
 			h.vigor = _rng.randf_range(0.85, 1.12)
 			h.light_bias = _rng.randf_range(0.6, 1.4)
+			# Some are too weak to scramble out of a deep hole or rut.
+			h.strength = _rng.randf_range(0.65, 1.1)
 			# Freshly emerged hatchlings orient quickly; start roughly towards the light.
 			h.heading = Hatchling.heading_towards(h.instinct) + _rng.randf_range(-1.2, 1.2)
 		h.reached_sea.connect(_on_reached_sea)
-		h.lost.connect(_on_lost.unbind(1))
+		h.lost.connect(_on_lost)
 		hatchlings.append(h)
 		_brains.append(null if i == 0 else TurtleControllers.Sibling.new(h, beach, _rng.randi()))
 		if i == 0:
@@ -123,10 +132,12 @@ func prewarm() -> void:
 	_clock = 0.0
 
 
-## Makes [param h] the player's hatchling; its sibling brain is dropped.
+## Makes [param h] the player's hatchling; its sibling brain is dropped. It can
+## climb anything the first one could, so a player is never stuck for good.
 func set_player(h: Hatchling) -> void:
 	player = h
 	_brains[h.id] = null
+	h.strength = maxf(h.strength, 1.0)
 	if h.state == Hatchling.State.BURIED:
 		h.emerge()
 
@@ -173,6 +184,10 @@ func _physics_process(delta: float) -> void:
 func advance(delta: float) -> void:
 	_clock += delta
 	_tick += 1
+	var heat := 1.0
+	if night != null:
+		night.advance(delta)
+		heat = night.heat()
 	var centre := Vector2.ZERO
 	if focus != null:
 		centre = Vector2(focus.global_position.x, focus.global_position.z)
@@ -192,6 +207,7 @@ func advance(delta: float) -> void:
 				continue
 			dt = _owed[i]
 		_owed[i] = 0.0
+		h.heat = heat
 		while dt > 0.0:
 			var sub := minf(dt, MAX_STEP)
 			if _brains[i] != null and h.is_crawling():
@@ -200,6 +216,26 @@ func advance(delta: float) -> void:
 			dt -= sub
 	if _tick % 2 == 0:
 		_separate()
+	if crabs != null:
+		crabs.advance(delta, hatchlings)
+	if birds != null:
+		birds.advance(delta, hatchlings)
+	if night != null and night.has_risen() and not _sun_up:
+		_sun_up = true
+		_sunrise()
+
+
+## The sun is up: every hatchling still on the beach is lost, to the heat, or to
+## the hole or the fishing line that held it until now.
+func _sunrise() -> void:
+	for h in hatchlings:
+		if h.is_active() or h.state == Hatchling.State.BURIED:
+			var why := Hatchling.Cause.SUN
+			if h.tangle > 0.0:
+				why = Hatchling.Cause.TANGLED
+			elif beach.in_hole(h.pos):
+				why = Hatchling.Cause.TRAPPED
+			h.lose(why)
 
 
 ## Pushes overlapping hatchlings apart.
@@ -239,8 +275,9 @@ func _on_reached_sea() -> void:
 	counts_changed.emit()
 
 
-func _on_lost() -> void:
+func _on_lost(cause: Hatchling.Cause) -> void:
 	lost += 1
+	lost_by[cause] = lost_by.get(cause, 0) + 1
 	counts_changed.emit()
 
 

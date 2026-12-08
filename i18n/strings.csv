@@ -7,21 +7,46 @@ STAMINA,Stamina,体力
 TIRED,Too tired. Resting a moment…,太累了，歇一会儿……
 INSTINCT,Instinct,本能
 LIGHT_HINT,"That bright glow isn't the sea. The sea is out there, under the moon.",那片亮光不是大海。大海在月亮下面。
-CLUTCH_COUNTS,In the sea: %d    Lost: %d    Still on the beach: %d,已入海：%d　　迷失：%d　　还在沙滩上：%d
+HOLE_HINT,"You keep sliding back. Sprint (Shift) to scramble up, or climb at a slant.",你一直往下滑。按 Shift 冲刺往上爬，或者斜着爬。
+TANGLE_HINT,Caught in fishing line! Wriggle free: press A and D (← →) in turn.,被渔线缠住了！左右交替按 A 和 D（← →）挣脱出来。
+CRAB_EYES_HINT,Eyes glinting by a hole in the sand: a ghost crab is watching. Keep well away.,沙洞边有眼睛在闪：一只鬼蟹正盯着你。离它远一点。
+CRAB_RUN_HINT,A crab is coming! Sprint away (Shift)!,鬼蟹冲过来了！按 Shift 快跑！
+DAWN_HINT,The sky is getting lighter. Hurry: soon the sand will be hot.,天快亮了。快一点：沙子很快就会变烫。
+BIRD_HINT,"Gulls have come with the dawn. Watch for a shadow: when one dives, swerve and sprint. Staying among your brothers and sisters helps.",天亮了，海鸥来了。留意地上的影子：海鸥俯冲时，赶紧转向冲刺。和兄弟姐妹待在一起更安全。
+CLUTCH_COUNTS,In the sea: %d    Didn't make it: %d    Still on the beach: %d,已入海：%d　　没能入海：%d　　还在沙滩上：%d
+SUNRISE,Sunrise,日出
 LOST_LIGHTS_TITLE,Drawn to the lights,被灯光引走了
 FACT_LIGHTS,"Hatchlings crawl toward the brightest part of the horizon. On a natural beach that is the sea, under the open sky. But lights on land can shine brighter, and hatchlings that follow them end up on roads and in car parks, where they die of exhaustion, dehydration or traffic.",小海龟天生会朝地平线上最亮的地方爬。在自然的海滩上，那里是开阔夜空下的大海。可岸上的灯光会更亮，跟着灯光走的小海龟会爬到马路和停车场上，最后因为力竭、脱水或车辆而死去。
+LOST_CRAB_TITLE,Caught by a ghost crab,被鬼蟹抓走了
+FACT_CRAB,"On many nesting beaches, ghost crabs are the main predator of hatchlings on the sand. They wait at their burrows in the dark and drag hatchlings underground. Hatchlings that leave the nest together, all at once, lose fewer of their number to crabs than ones that come out alone.",在很多海龟筑巢的海滩上，鬼蟹是小海龟在沙滩上最主要的天敌。它们在黑暗中守在洞口，把小海龟拖进地下。一窝小海龟一起出巢、一起赶路，被鬼蟹抓走的比例就比单独出来的小。
+LOST_BIRD_TITLE,Taken by a gull,被海鸥叼走了
+FACT_BIRD,"Gulls and other birds snatch hatchlings off the sand, most of all once it gets light enough to see them. That is one reason hatchlings leave the nest at night. Crossing the beach in a crowd helps: a bird can only take one at a time.",海鸥等鸟类会从沙滩上叼走小海龟，天一亮、看得清了更是如此。这也是小海龟要在夜里出巢的原因之一。成群结队地穿过沙滩更安全：一只鸟一次只能叼走一只。
+LOST_TRAPPED_TITLE,Stuck in a hole,掉进坑里爬不出来
+FACT_HOLES,"To a hatchling, a hole dug in the sand, a sand castle or a tyre rut is a pit or a wall. Many cannot climb out of a hole, and the time and strength they lose trying leave them to the sun and to predators. In one study, nine in ten green turtle hatchlings could not get across a tyre rut 15 cm deep.",对小海龟来说，沙滩上挖的坑、堆的沙堡和车轮压出的车辙，就是深坑和高墙。很多小海龟掉进坑里就爬不出来，挣扎中耗掉的时间和体力，会让它们落入烈日和天敌之口。一项研究发现，十只绿海龟幼龟里有九只翻不过 15 厘米深的车辙。
+LOST_TANGLED_TITLE,Tangled in litter,被垃圾缠住了
+FACT_LITTER,"Fishing line, nets and plastic left on the beach wrap around a hatchling's flippers. A tangled hatchling cannot crawl, and wears itself out trying to get free.",留在沙滩上的渔线、渔网和塑料垃圾会缠住小海龟的鳍肢。被缠住的小海龟爬不动，会在挣扎中耗尽力气。
+LOST_SUN_TITLE,The sun came up,太阳升起来了
+FACT_SUN,"Hatchlings leave the nest at night, when the sand is cool and predators find them harder to see. One still out on the open beach after sunrise overheats and dries out on the hot sand, and birds spot it easily.",小海龟在夜里出巢，因为那时沙子凉，天敌也不容易看见它们。太阳升起后还留在空旷沙滩上的小海龟，会在滚烫的沙子上过热、脱水，也很容易被鸟发现。
 CARRY_ON,Carry on as another hatchling,成为另一只小海龟，继续
 SEE_RESULTS,See how the night went,看看今晚的结果
 OVERVIEW_HINT,The other hatchlings are still on their way…   (Space: faster),其他小海龟还在路上……（空格键：加快）
 WON_TITLE,You reached the sea,你到达了大海
 NIGHT_OVER,The night is over,这一夜结束了
 END_CLUTCH,"Of the %d hatchlings on this beach tonight, %d reached the sea.",今晚这片沙滩上的 %d 只小海龟里，有 %d 只到达了大海。
-END_LOST_LIGHTS,Drawn away by the lights: %d,被灯光引走：%d 只
+END_CAUSE_LIGHTS,Lights: %d,灯光：%d
+END_CAUSE_CRAB,Ghost crabs: %d,鬼蟹：%d
+END_CAUSE_BIRD,Gulls: %d,海鸥：%d
+END_CAUSE_TRAPPED,Holes and ruts: %d,坑洞车辙：%d
+END_CAUSE_TANGLED,Litter: %d,垃圾缠绕：%d
+END_CAUSE_SUN,Sunrise: %d,日出暴晒：%d
 END_STILL_OUT,Still on the beach: %d,还在沙滩上：%d 只
 END_YOU_WERE,Tonight you were %d different hatchlings.,这一夜，你先后当过 %d 只小海龟。
 END_FIRST_TRY,Your very first hatchling made it.,你的第一只小海龟就到达了大海。
 FACT_ONE_IN_THOUSAND,Even in the sea the odds are long: only about one hatchling in a thousand grows up.,即使到了海里，前路也很艰难：大约一千只小海龟里，只有一只能长大。
-ACTION_LIGHTS,"What you can do: during nesting season, switch off or shield lights that shine onto the beach.",你可以做的：在海龟筑巢的季节，关掉或遮住照向海滩的灯。
+ACTION_HEADING,What you can do,你可以做的
+ACTION_LIGHTS,"During nesting season, switch off or shield lights that shine onto the beach.",在海龟筑巢的季节，关掉或遮住照向海滩的灯。
+ACTION_HOLES,"Before you leave the beach, fill in holes and flatten sand castles.",离开海滩前，填平挖过的坑，推平沙堡。
+ACTION_LITTER,Take your rubbish and fishing line home with you.,把垃圾和渔线带走。
 PLAY_AGAIN,Play again,再玩一次
 PAUSED,Paused,已暂停
 RESUME,Resume,继续

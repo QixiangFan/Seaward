@@ -2,9 +2,15 @@
 .godot/
 /android/
 
+# Generated from i18n/*.csv on import
+*.translation
+
 # Export output (keep the marker that hides it from the Godot importer)
 /build/*
 !/build/.gdignore
+
+# Downloaded source fonts and other tool caches
+/tools/.cache/
 
 # macOS
 .DS_Store

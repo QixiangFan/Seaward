@@ -1,24 +1,101 @@
 extends Node
-## Developer helpers driven by user command-line arguments (the ones after `--`):
-##   --screenshot=<path>   save a PNG of the window after a short warm-up, then quit.
+## Developer helpers driven by user command-line arguments (the ones after `--`).
+## None of them are used in a normal game.
+##
+##   --screenshot=<path>     save a PNG after a short warm-up, then quit
+##   --shots=<dir>           save shot_<seconds>.png into <dir> at each --shot-times
+##   --shot-times=<a,b,...>  game seconds for --shots (default 3)
+##   --autopilot             let the autopilot crawl instead of the player
+##   --skip-title            start crawling straight away
+##   --start=<x>,<z>         start the hatchling here instead of the nest
+##   --heading=<degrees>     start facing this way (0 = the sea, 180 = the dunes)
+##   --hide-ui               hide the HUD (clean screenshots)
+##   --report                print a SEAWARD_REPORT {json} line when a run ends
+##   --quit-on-finish        quit when a run ends
+##   --quit-after=<seconds>  quit after this many game seconds
 
 const WARMUP_FRAMES := 30
 
+var _args := {}
+var _clock := 0.0
+var _shots_dir := ""
+var _shot_times: Array[float] = []
+var _quit_after := -1.0
+
+
+func _init() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if not arg.begins_with("--"):
+			continue
+		var eq := arg.find("=")
+		if eq < 0:
+			_args[arg.substr(2)] = ""
+		else:
+			_args[arg.substr(2, eq - 2)] = arg.substr(eq + 1)
+
 
 func _ready() -> void:
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--screenshot="):
-			_take_screenshot(arg.trim_prefix("--screenshot="))
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	if has("screenshot"):
+		_take_screenshot(value("screenshot"))
+	if has("shots"):
+		_shots_dir = value("shots")
+		DirAccess.make_dir_recursive_absolute(_shots_dir)
+		for part in value("shot-times", "3").split(",", false):
+			_shot_times.append(part.to_float())
+		_shot_times.sort()
+	if has("quit-after"):
+		_quit_after = value("quit-after").to_float()
+
+
+## True for scripted runs, which must not pause when the window loses focus.
+func automated() -> bool:
+	return has("autopilot") or has("shots") or has("screenshot") or has("quit-after")
+
+
+func has(flag: String) -> bool:
+	return _args.has(flag)
+
+
+func value(flag: String, default := "") -> String:
+	return _args.get(flag, default)
+
+
+## Called by the game when a run ends, with numbers worth checking.
+func finished(report: Dictionary) -> void:
+	if has("report"):
+		print("SEAWARD_REPORT ", JSON.stringify(report))
+	if has("quit-on-finish"):
+		get_tree().quit()
+
+
+func _process(delta: float) -> void:
+	_clock += delta
+	if not _shot_times.is_empty() and _clock >= _shot_times[0]:
+		var at: float = _shot_times.pop_front()
+		_save_shot(_shots_dir.path_join("shot_%05.1f.png" % at))
+		if _shot_times.is_empty() and not has("quit-on-finish") and _quit_after < 0.0:
+			get_tree().quit()
+	if _quit_after >= 0.0 and _clock >= _quit_after:
+		_quit_after = -1.0
+		get_tree().quit()
+
+
+func _save_shot(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	if image == null:
+		push_error("No viewport image (headless?): " + path)
+		return
+	var err := image.save_png(path)
+	if err == OK:
+		print("Shot saved: ", path)
+	else:
+		push_error("Shot failed (%s): %s" % [error_string(err), path])
 
 
 func _take_screenshot(path: String) -> void:
 	for _frame in WARMUP_FRAMES:
 		await get_tree().process_frame
-	await RenderingServer.frame_post_draw
-	var image := get_viewport().get_texture().get_image()
-	var err := image.save_png(path)
-	if err == OK:
-		print("Screenshot saved: ", path)
-	else:
-		push_error("Screenshot failed (%s): %s" % [error_string(err), path])
-	get_tree().quit(0 if err == OK else 1)
+	await _save_shot(path)
+	get_tree().quit()

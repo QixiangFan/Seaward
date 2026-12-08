@@ -8,7 +8,7 @@ A short 3D game about a green sea turtle hatchling's first night: digging out of
 
 Roughly one hatchling in a thousand survives to adulthood. The game is meant for all ages, for schools and conservation events, and every danger in it is a real one.
 
-**Status:** early development (stage 0, toolchain check).
+**Status:** early development. Stage 1 is playable: one hatchling crawls from the nest to the sea on a moonlit beach.
 
 ### Running it
 
@@ -17,6 +17,17 @@ Roughly one hatchling in a thousand survives to adulthood. The game is meant for
 3. Press **F5** (or the ▶ button) to play.
 
 The project uses the Compatibility renderer so the same build runs in web browsers.
+
+**Controls:** W or ↑ to crawl, A/D or ←/→ to turn, Shift to sprint, Esc to pause. A gamepad works too (left stick, right trigger to sprint).
+
+### For developers
+
+- `tools/synth_audio.gd` generates the sounds in `audio/`: `godot --headless --path . -s tools/synth_audio.gd`
+- `tools/subset_font.py` rebuilds the font subsets in `fonts/` after the text in `i18n/strings.csv` changes (needs Python with `fonttools`).
+- `tests/test_world.gd` checks the terrain, sea and obstacle maths: `godot --headless --path . -s tests/test_world.gd`
+- A whole run with the autopilot, printing a JSON report: `godot --headless --path . --fixed-fps 60 -- --autopilot --skip-title --report --quit-on-finish`
+- `scripts/dev/dev_tools.gd` lists the other command-line options (screenshots, start position and so on).
+- The facts the game states, with their sources, are in [docs/facts.md](docs/facts.md).
 
 ### License
 
@@ -28,7 +39,7 @@ The code is released under the [MIT License](LICENSE). Third-party assets keep t
 
 现实中，大约一千只幼龟里只有一只能活到成年。这款游戏面向全年龄，适合学校和海洋保护活动使用，游戏里的每一种危险都是真实存在的。
 
-**进度：** 早期开发（阶段 0，开发环境检查）。
+**进度：** 早期开发。阶段 1 已经可以玩：在月光下的沙滩上，控制一只小海龟从巢穴爬到大海。
 
 ### 如何运行
 
@@ -37,6 +48,17 @@ The code is released under the [MIT License](LICENSE). Third-party assets keep t
 3. 按 **F5**（或 ▶ 按钮）开始游戏。
 
 项目使用 Compatibility 渲染器，因此同一份项目可以直接导出网页版。
+
+**操作：** W 或 ↑ 爬行，A/D 或 ←/→ 转向，Shift 冲刺，Esc 暂停。也支持手柄（左摇杆移动，右扳机冲刺）。
+
+### 开发者说明
+
+- `tools/synth_audio.gd` 生成 `audio/` 里的音效：`godot --headless --path . -s tools/synth_audio.gd`
+- `i18n/strings.csv` 里的文字改动后，用 `tools/subset_font.py` 重新生成 `fonts/` 里的字体子集（需要装了 `fonttools` 的 Python）。
+- `tests/test_world.gd` 检查地形、海浪和障碍物的计算：`godot --headless --path . -s tests/test_world.gd`
+- 让自动驾驶完整跑一遍，并输出 JSON 报告：`godot --headless --path . --fixed-fps 60 -- --autopilot --skip-title --report --quit-on-finish`
+- 其他命令行选项（截图、起点位置等）列在 `scripts/dev/dev_tools.gd` 的开头。
+- 游戏里讲到的知识和出处列在 [docs/facts.md](docs/facts.md)。
 
 ### 许可证
 

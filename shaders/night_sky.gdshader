@@ -11,6 +11,11 @@ uniform float moon_radius = 0.03;  // radians
 uniform float star_density = 180.0;
 uniform float star_size = 0.32;
 uniform float star_brightness = 1.6;
+// Orange glow of the town's lights over the dunes (set by shore_lights.gd); it
+// also drowns out the stars above it.
+uniform vec3 town_dir = vec3(0.7, 0.0, 0.7);
+uniform float town_glow = 0.0;
+uniform vec3 town_color : source_color = vec3(0.42, 0.24, 0.1);
 
 float hash13(vec3 p) {
 	p = fract(p * 0.1031);
@@ -30,6 +35,9 @@ void sky() {
 	float seaward = smoothstep(-0.3, 0.9, -d.z);
 	vec3 horizon = mix(land_horizon_color, sea_horizon_color, seaward);
 	vec3 col = mix(horizon, zenith_color, pow(up, 0.4));
+	vec2 flat_dir = normalize(d.xz + vec2(1e-5));
+	float town = town_glow * pow(max(dot(flat_dir, normalize(town_dir.xz)), 0.0), 3.0) * exp(-up * 5.0);
+	col += town_color * town;
 
 	float moon_glow = 0.0;
 	if (LIGHT0_ENABLED) {
@@ -48,7 +56,7 @@ void sky() {
 		float dist = length(p - (cell + 0.25 + 0.5 * r));
 		float star = exists * (1.0 - smoothstep(0.0, star_size * mix(0.6, 1.2, r.x), dist));
 		vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.92, 0.8), r.y);
-		float fade = smoothstep(0.02, 0.25, d.y) * (1.0 - moon_glow * 0.9);
+		float fade = smoothstep(0.02, 0.25, d.y) * (1.0 - moon_glow * 0.9) * (1.0 - clamp(town * 1.5, 0.0, 0.9));
 		col += tint * star * star_brightness * mix(0.35, 1.0, r.z) * fade;
 	}
 	COLOR = col;

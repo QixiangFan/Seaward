@@ -50,6 +50,10 @@ class Builder:
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
+	## When 0 or more, every triangle added is tagged with this number in UV2.x,
+	## so a shader can move parts of one mesh separately.
+	var part := -1
+	var uv2s := PackedVector2Array()
 
 	## Adds one triangle; vertices in Godot's front-face winding order.
 	func add_triangle(a: Vector3, b: Vector3, c: Vector3, color: Color,
@@ -68,6 +72,9 @@ class Builder:
 		uvs.append(uv_a)
 		uvs.append(uv_b)
 		uvs.append(uv_c)
+		if part >= 0:
+			for _k in 3:
+				uv2s.append(Vector2(part, 0.0))
 
 	func add_mesh(src: Mesh, xform := Transform3D.IDENTITY, color := Color.WHITE,
 			shade_jitter := 0.0, rng: RandomNumberGenerator = null, bumpiness := 0.0) -> void:
@@ -113,6 +120,9 @@ class Builder:
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		arrays[Mesh.ARRAY_COLOR] = colors
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		if not uv2s.is_empty():
+			assert(uv2s.size() == verts.size(), "set part before adding the first triangle")
+			arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 		var mesh := ArrayMesh.new()
 		if not verts.is_empty():
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)

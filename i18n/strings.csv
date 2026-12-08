@@ -1,14 +1,27 @@
 keys,en,zh_CN
 SUBTITLE,A hatchling's first night,一只小海龟的第一夜
 PRESS_START,Press Space or click to begin,按空格键或点击鼠标开始
-INTRO_HINT,"The sand has cooled. Time to go: crawl toward the soft glow above the sea.",沙子凉下来了，该出发了。朝着海面上方的微光爬去。
+INTRO_HINT,The sand has cooled. Time to go: crawl toward the soft glow above the sea.,沙子凉下来了，该出发了。朝着海面上方的微光爬去。
 CONTROLS_HINT,W / ↑  crawl      A D / ← →  turn      Shift  sprint      Esc  pause,W / ↑  爬行　　A D / ← →  转向　　Shift  冲刺　　Esc  暂停
 STAMINA,Stamina,体力
 TIRED,Too tired. Resting a moment…,太累了，歇一会儿……
+INSTINCT,Instinct,本能
+LIGHT_HINT,"That bright glow isn't the sea. The sea is out there, under the moon.",那片亮光不是大海。大海在月亮下面。
+CLUTCH_COUNTS,In the sea: %d    Lost: %d    Still on the beach: %d,已入海：%d　　迷失：%d　　还在沙滩上：%d
+LOST_LIGHTS_TITLE,Drawn to the lights,被灯光引走了
+FACT_LIGHTS,"Hatchlings crawl toward the brightest part of the horizon. On a natural beach that is the sea, under the open sky. But lights on land can shine brighter, and hatchlings that follow them end up on roads and in car parks, where they die of exhaustion, dehydration or traffic.",小海龟天生会朝地平线上最亮的地方爬。在自然的海滩上，那里是开阔夜空下的大海。可岸上的灯光会更亮，跟着灯光走的小海龟会爬到马路和停车场上，最后因为力竭、脱水或车辆而死去。
+CARRY_ON,Carry on as another hatchling,成为另一只小海龟，继续
+SEE_RESULTS,See how the night went,看看今晚的结果
+OVERVIEW_HINT,The other hatchlings are still on their way…   (Space: faster),其他小海龟还在路上……（空格键：加快）
 WON_TITLE,You reached the sea,你到达了大海
-WON_TIME,Time: %s,用时：%s
-WON_RESTS,Rests along the way: %d,途中休息：%d 次
-FACT_HORIZON,"Real hatchlings crawl toward the brightest, lowest horizon. On a natural beach without lights, that is the sea.",现实中，刚出壳的小海龟会朝着最亮、最低的地平线爬去。在没有灯光的自然海滩上，那里就是大海。
+NIGHT_OVER,The night is over,这一夜结束了
+END_CLUTCH,"Of the %d hatchlings on this beach tonight, %d reached the sea.",今晚这片沙滩上的 %d 只小海龟里，有 %d 只到达了大海。
+END_LOST_LIGHTS,Drawn away by the lights: %d,被灯光引走：%d 只
+END_STILL_OUT,Still on the beach: %d,还在沙滩上：%d 只
+END_YOU_WERE,Tonight you were %d different hatchlings.,这一夜，你先后当过 %d 只小海龟。
+END_FIRST_TRY,Your very first hatchling made it.,你的第一只小海龟就到达了大海。
+FACT_ONE_IN_THOUSAND,Even in the sea the odds are long: only about one hatchling in a thousand grows up.,即使到了海里，前路也很艰难：大约一千只小海龟里，只有一只能长大。
+ACTION_LIGHTS,"What you can do: during nesting season, switch off or shield lights that shine onto the beach.",你可以做的：在海龟筑巢的季节，关掉或遮住照向海滩的灯。
 PLAY_AGAIN,Play again,再玩一次
 PAUSED,Paused,已暂停
 RESUME,Resume,继续

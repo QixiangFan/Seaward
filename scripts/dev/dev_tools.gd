@@ -5,12 +5,16 @@ extends Node
 ##   --screenshot=<path>     save a PNG after a short warm-up, then quit
 ##   --shots=<dir>           save shot_<seconds>.png into <dir> at each --shot-times
 ##   --shot-times=<a,b,...>  game seconds for --shots (default 3)
-##   --autopilot             let the autopilot crawl instead of the player
+##   --autopilot             let the autopilot steer for the sea instead of the player
+##   --autopilot=naive       hold "crawl" and never steer (shows where instinct leads)
 ##   --skip-title            start crawling straight away
+##   --lights=off            switch off the lights behind the beach
+##   --clutch=<n>            hatchlings in the clutch (default 100)
+##   --seed=<n>              make the clutch the same every run
 ##   --start=<x>,<z>         start the hatchling here instead of the nest
 ##   --heading=<degrees>     start facing this way (0 = the sea, 180 = the dunes)
 ##   --hide-ui               hide the HUD (clean screenshots)
-##   --report                print a SEAWARD_REPORT {json} line when a run ends
+##   --report                print SEAWARD_EVENT lines and a SEAWARD_REPORT {json} line
 ##   --quit-on-finish        quit when a run ends
 ##   --quit-after=<seconds>  quit after this many game seconds
 
@@ -59,6 +63,12 @@ func has(flag: String) -> bool:
 
 func value(flag: String, default := "") -> String:
 	return _args.get(flag, default)
+
+
+## Prints a timestamped game event when --report is on.
+func event(what: String) -> void:
+	if has("report"):
+		print("SEAWARD_EVENT %7.2f %s" % [_clock, what])
 
 
 ## Called by the game when a run ends, with numbers worth checking.

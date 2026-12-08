@@ -32,7 +32,8 @@ func _process(delta: float) -> void:
 	var at := listener.global_position
 	global_position = Vector3(at.x, Sea.BASE_LEVEL + 0.1, _waterline_z(at.x, at.z))
 	_check_in -= delta
-	if _sync and playing and _check_in <= 0.0:
+	# During a time-lapse the waves outrun the sound; let it play on.
+	if _sync and playing and _check_in <= 0.0 and is_equal_approx(Engine.time_scale, 1.0):
 		_check_in = 1.0
 		var wanted := fposmod(sea.time, Sea.PERIOD)
 		var drift := wrapf(wanted - get_playback_position(), -Sea.PERIOD * 0.5, Sea.PERIOD * 0.5)

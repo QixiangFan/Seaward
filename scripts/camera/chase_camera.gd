@@ -2,9 +2,9 @@ class_name ChaseCamera
 extends Camera3D
 ## Follows the hatchling from just behind and above it, at turtle height, so the
 ## beach looks as big as it must feel to a 5 cm animal. Also frames the title
-## shot and the swim out to sea.
+## shot, the swim out to sea, and the look back at the beach from the water.
 
-enum Mode { TITLE, FOLLOW, OUTRO }
+enum Mode { TITLE, FOLLOW, OUTRO, OVERVIEW }
 
 const BACK := 0.3
 const UP := 0.085
@@ -14,8 +14,16 @@ const BLEND_TIME := 2.5
 ## Title shot, relative to the nest.
 const TITLE_EYE := Vector3(0.75, 0.42, 1.5)
 const TITLE_LOOK := Vector3(-0.3, -0.25, -10.0)
+## Looking back from the water's edge at the rest of the clutch crawling down
+## the beach, with the lit shore behind them.
+const OVERVIEW_Z := -25.8
+const OVERVIEW_HEIGHT := 0.32
+const OVERVIEW_LOOK_Z := -12.0
 
 var mode := Mode.TITLE
+## Where along the beach the overview looks (x); the game keeps it near the
+## siblings still crawling.
+var overview_x := 0.0
 var turtle: Turtle
 var beach: Beach
 var sea: Sea
@@ -31,7 +39,7 @@ func setup(p_turtle: Turtle, p_beach: Beach, p_sea: Sea) -> void:
 	turtle = p_turtle
 	beach = p_beach
 	sea = p_sea
-	_yaw = turtle.heading
+	_yaw = turtle.heading()
 	_eye = _title_eye()
 	_look = _title_look()
 	_place(_eye, _look)
@@ -42,8 +50,29 @@ func follow() -> void:
 	_blend = 0.0
 
 
+## Jumps straight behind the turtle (after taking over a sibling).
+func cut() -> void:
+	mode = Mode.FOLLOW
+	_blend = 1.0
+	_yaw = turtle.heading()
+	var eye_look := _follow_points()
+	_eye = eye_look[0]
+	_look = eye_look[1]
+	_place(_eye, _look)
+
+
 func outro() -> void:
 	mode = Mode.OUTRO
+
+
+func overview() -> void:
+	mode = Mode.OVERVIEW
+
+
+func _follow_points() -> Array[Vector3]:
+	var forward := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+	var target := turtle.global_position
+	return [target - forward * BACK + Vector3.UP * UP, target + forward * LOOK_AHEAD + Vector3.UP * 0.02]
 
 
 func _nest_point() -> Vector3:
@@ -68,11 +97,10 @@ func _process(delta: float) -> void:
 			_look = _title_look()
 		Mode.FOLLOW:
 			_blend = minf(1.0, _blend + delta / BLEND_TIME)
-			_yaw = lerp_angle(_yaw, turtle.heading, 1.0 - exp(-3.0 * delta))
-			var forward := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
-			var target := turtle.global_position
-			var eye := target - forward * BACK + Vector3.UP * UP
-			var look := target + forward * LOOK_AHEAD + Vector3.UP * 0.02
+			_yaw = lerp_angle(_yaw, turtle.heading(), 1.0 - exp(-3.0 * delta))
+			var eye_look := _follow_points()
+			var eye := eye_look[0]
+			var look := eye_look[1]
 			var k := smoothstep(0.0, 1.0, _blend)
 			var follow_rate := 1.0 - exp(-9.0 * delta)
 			_eye = _eye.lerp(_title_eye().lerp(eye, k), follow_rate if k >= 1.0 else 1.0)
@@ -83,8 +111,15 @@ func _process(delta: float) -> void:
 			var rate := 1.0 - exp(-0.8 * delta)
 			_eye = _eye.lerp(eye, rate)
 			_look = _look.lerp(target + Vector3(0.0, 0.0, -4.0), rate)
+		Mode.OVERVIEW:
+			var x := clampf(overview_x, -7.0, 10.0)
+			var eye := Vector3(x - 1.0, Sea.BASE_LEVEL + OVERVIEW_HEIGHT, OVERVIEW_Z)
+			var look := Vector3(x + 1.5, 0.75, OVERVIEW_LOOK_Z)
+			var rate := 1.0 - exp(-0.7 * delta)
+			_eye = _eye.lerp(eye, rate)
+			_look = _look.lerp(look, rate)
 	var ground := beach.height_at(_eye.x, _eye.z) + MIN_CLEARANCE
-	if mode == Mode.OUTRO:
+	if mode == Mode.OUTRO or mode == Mode.OVERVIEW:
 		ground = maxf(ground, sea.level() + 0.08)
 	_eye.y = maxf(_eye.y, ground)
 	_place(_eye, _look)

@@ -13,10 +13,21 @@ const Z_MIN := -40.0
 const Z_MAX := 10.0
 const CELL := 0.3
 
-## Turtles stay inside this strip; the beach continues beyond it as scenery.
-const PLAY_X := 9.0
-const PLAY_Z_MAX := 3.0
+## Turtles stay inside this area; the beach continues beyond it as scenery.
+const PLAY_X_MIN := -10.0
+const PLAY_X_MAX := 14.0
+const PLAY_Z_MAX := 5.0
 const NEST := Vector2(0.0, 0.0)
+## Nests hatching tonight along the foot of the dunes; the first is the player's.
+const NESTS: Array[Vector2] = [
+	NEST, Vector2(-8.6, 0.6), Vector2(-6.4, -0.4), Vector2(-4.0, 0.8), Vector2(-1.7, -0.4),
+	Vector2(1.8, 0.6), Vector2(4.2, -0.5), Vector2(6.6, 0.5), Vector2(8.7, -0.3), Vector2(10.6, 0.4),
+]
+## A hatchling that crawls this far towards the lights is lost: up the dunes
+## towards the road, or along the upper beach to the lit boardwalk.
+const LOST_Z := 3.2
+const LOST_X := 12.5
+const LOST_X_SEAWARD_LIMIT := -16.0
 
 ## Heights the water heightmap can represent; the sea never reaches higher.
 const HEIGHTMAP_RANGE := Vector2(-1.5, 0.5)
@@ -333,9 +344,14 @@ func resolve(p: Vector2, radius: float) -> Vector2:
 			var dist := sqrt(dist2)
 			var away := d / dist if dist > 1e-6 else Vector2(0.0, -1.0)
 			p = c + away * min_dist
-	p.x = clampf(p.x, -PLAY_X, PLAY_X)
+	p.x = clampf(p.x, PLAY_X_MIN, PLAY_X_MAX)
 	p.y = clampf(p.y, Z_MIN + 3.0, PLAY_Z_MAX)
 	return p
+
+
+## True where a hatchling has gone too far towards the lights to come back.
+static func is_lost_zone(p: Vector2) -> bool:
+	return p.y > LOST_Z or (p.x > LOST_X and p.y > LOST_X_SEAWARD_LIMIT)
 
 
 ## Speed multiplier from soft things underfoot (seaweed) at [param p].
@@ -392,7 +408,8 @@ func _scatter_scenery() -> void:
 	_generated.add_child(_wrack(rng, props))
 	_generated.add_child(_grass(rng))
 	_generated.add_child(_small_things(rng, props))
-	_generated.add_child(_nest(rng, props))
+	for nest in NESTS:
+		_generated.add_child(_nest(nest, rng, props))
 
 
 func _log_mesh(length: float, radius: float, rng: RandomNumberGenerator) -> ArrayMesh:
@@ -445,7 +462,7 @@ func _grass(rng: RandomNumberGenerator) -> MultiMeshInstance3D:
 		var x := rng.randf_range(X_MIN + 1.0, X_MAX - 1.0)
 		var z := rng.randf_range(0.8, Z_MAX - 0.5)
 		var density := smoothstep(0.8, 3.5, z) * (0.55 + 0.45 * _noise.get_noise_2d(x * 2.0, z * 2.0))
-		if rng.randf() > density or Vector2(x, z).distance_to(NEST) < 0.9:
+		if rng.randf() > density or _near_nest(Vector2(x, z), 0.9):
 			continue
 		var s := rng.randf_range(0.7, 1.3)
 		var basis := Basis.from_scale(Vector3(s, s, s)).rotated(Vector3.UP, rng.randf() * TAU)
@@ -477,10 +494,17 @@ func _small_things(rng: RandomNumberGenerator, material: Material) -> Node3D:
 
 
 ## The nest: a shallow crater with bits of eggshell around it.
-func _nest(rng: RandomNumberGenerator, material: Material) -> Node3D:
+func _near_nest(p: Vector2, distance: float) -> bool:
+	for nest in NESTS:
+		if p.distance_to(nest) < distance:
+			return true
+	return false
+
+
+func _nest(at: Vector2, rng: RandomNumberGenerator, material: Material) -> Node3D:
 	var nest := Node3D.new()
 	nest.name = "Nest"
-	nest.position = Vector3(NEST.x, height_at(NEST.x, NEST.y), NEST.y)
+	nest.position = Vector3(at.x, height_at(at.x, at.y), at.y)
 	var rim := TorusMesh.new()
 	rim.inner_radius = 0.06
 	rim.outer_radius = 0.2

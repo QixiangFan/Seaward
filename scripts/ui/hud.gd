@@ -1,29 +1,46 @@
 class_name Hud
 extends CanvasLayer
-## Everything drawn over the 3D view: the title, hints, stamina, the pause menu
-## and the end panel. Text uses translation keys from i18n/strings.csv.
+## Everything drawn over the 3D view: the title, hints, stamina, the instinct
+## dial, the clutch counter, the card shown when a hatchling is lost, the pause
+## menu and the end panel. Text uses translation keys from i18n/strings.csv.
 
 signal restart_requested
 signal resume_requested
+signal continue_requested
 
 const TEXT := Color(0.93, 0.95, 1.0)
 const DIM := Color(0.78, 0.83, 0.94, 0.82)
 const PANEL := Color(0.02, 0.04, 0.09, 0.66)
 const STAMINA_OK := Color(0.62, 0.88, 0.78)
 const STAMINA_LOW := Color(0.98, 0.55, 0.42)
+## Instinct colours: the moonlit sea, and artificial light.
+const MOONLIGHT := Color(0.72, 0.84, 1.0)
+const LAMPLIGHT := Color(1.0, 0.62, 0.3)
 const BOLD := preload("res://fonts/NotoSansSC-Bold.subset.otf")
+const EDGE_GLOW := preload("res://shaders/edge_glow.gdshader")
 
 var _title: VBoxContainer
 var _press: Label
 var _hint: PanelContainer
 var _hint_label: Label
 var _controls: Label
+var _counts: Label
 var _stamina_box: VBoxContainer
 var _stamina_label: Label
 var _stamina_bar: StaminaBar
+var _dial_box: VBoxContainer
+var _dial: InstinctDial
+var _edge: ColorRect
+var _fade: ColorRect
+var _card: PanelContainer
+var _card_title: Label
+var _card_text: Label
+var _card_button: Button
 var _end: PanelContainer
-var _end_time: Label
-var _end_rests: Label
+var _end_heading: Label
+var _end_clutch: Label
+var _end_lost: Label
+var _end_you: Label
 var _end_button: Button
 var _pause: PanelContainer
 var _resume_button: Button
@@ -47,6 +64,32 @@ class StaminaBar:
 			draw_style_box(Hud.rounded(fill, radius), Rect2(Vector2.ZERO, Vector2(maxf(size.y, size.x * value), size.y)))
 
 
+## Where instinct pulls the hatchling, relative to where it faces (top = ahead).
+## The dot is pale like moonlight when the pull comes from the sea and turns
+## orange when artificial light is doing the pulling.
+class InstinctDial:
+	extends Control
+
+	var angle := 0.0       # radians, positive to the right
+	var clarity := 1.0
+	var artificial := 0.0
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 8.0
+		draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.22), 2.0, true)
+		# Which way the hatchling faces.
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r - 7), c + Vector2(-5, -r + 2),
+				c + Vector2(5, -r + 2)]), Color(1, 1, 1, 0.55))
+		var color := Hud.MOONLIGHT.lerp(Hud.LAMPLIGHT, smoothstep(0.3, 0.48, artificial))
+		var tip := c + Vector2(sin(angle), -cos(angle)) * r
+		var strength := clampf(0.35 + clarity, 0.35, 1.0)
+		draw_line(c, tip, Color(color, 0.5 * strength), 2.0, true)
+		draw_circle(tip, 11.0, Color(color, 0.18 * strength))
+		draw_circle(tip, 5.0 + 2.0 * clarity, Color(color, strength))
+		draw_circle(c, 3.0, Color(1, 1, 1, 0.5))
+
+
 static func rounded(color: Color, radius: int, border := Color.TRANSPARENT) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = color
@@ -65,6 +108,15 @@ func _ready() -> void:
 	root.theme = _make_theme()
 	add_child(root)
 
+	# Glow at the screen edge on the side the lights are pulling from.
+	_edge = ColorRect.new()
+	_edge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var edge_material := ShaderMaterial.new()
+	edge_material.shader = EDGE_GLOW
+	_edge.material = edge_material
+	root.add_child(_edge)
+
 	_title = VBoxContainer.new()
 	_title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_title.position.y = 150.0
@@ -74,11 +126,14 @@ func _ready() -> void:
 	root.add_child(_title)
 	_title.add_child(_label("Seaward", 88, TEXT, true))
 	_title.add_child(_label("SUBTITLE", 26, DIM))
-	var gap := Control.new()
-	gap.custom_minimum_size.y = 120.0
-	_title.add_child(gap)
+	_title.add_child(_spacer(120.0))
 	_press = _label("PRESS_START", 18, DIM)
 	_title.add_child(_press)
+
+	_counts = _label("", 16, DIM)
+	_counts.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_counts.position = Vector2(28.0, 22.0)
+	root.add_child(_counts)
 
 	_hint = _panel()
 	# Low on the screen, so it never hides the moon the player steers by.
@@ -86,6 +141,7 @@ func _ready() -> void:
 	_hint.position.y -= 150.0
 	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint_label = _label("", 19, TEXT)
 	_hint.add_child(_hint_label)
 	_hint.modulate.a = 0.0
@@ -109,24 +165,61 @@ func _ready() -> void:
 	_stamina_box.add_child(_stamina_bar)
 	root.add_child(_stamina_box)
 
+	_dial_box = VBoxContainer.new()
+	_dial_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_dial_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_dial_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_dial_box.position += Vector2(-40.0, -30.0)
+	_dial_box.add_theme_constant_override("separation", 2)
+	_dial = InstinctDial.new()
+	_dial.custom_minimum_size = Vector2(96.0, 96.0)
+	_dial_box.add_child(_dial)
+	_dial_box.add_child(_label("INSTINCT", 15, DIM))
+	root.add_child(_dial_box)
+
+	_fade = ColorRect.new()
+	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade.color = Color(0.0, 0.0, 0.02)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade.modulate.a = 0.0
+	root.add_child(_fade)
+
+	_card = _panel(36)
+	_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_card.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var card_box := VBoxContainer.new()
+	card_box.add_theme_constant_override("separation", 14)
+	_card.add_child(card_box)
+	_card_title = _label("", 34, TEXT, true)
+	card_box.add_child(_card_title)
+	_card_text = _wrapped("", 17, DIM, 560.0)
+	card_box.add_child(_card_text)
+	card_box.add_child(_spacer(6))
+	_card_button = _button("", continue_requested.emit)
+	_card_button.custom_minimum_size.x = 300.0
+	card_box.add_child(_card_button)
+	root.add_child(_card)
+
 	_end = _panel(36)
 	_end.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_end.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_end.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var end_box := VBoxContainer.new()
-	end_box.add_theme_constant_override("separation", 12)
+	end_box.add_theme_constant_override("separation", 10)
 	_end.add_child(end_box)
-	end_box.add_child(_label("WON_TITLE", 40, TEXT, true))
-	_end_time = _label("", 19, TEXT)
-	end_box.add_child(_end_time)
-	_end_rests = _label("", 19, TEXT)
-	end_box.add_child(_end_rests)
-	var fact := _label("FACT_HORIZON", 16, DIM)
-	fact.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	fact.custom_minimum_size.x = 520.0
+	_end_heading = _label("", 36, TEXT, true)
+	end_box.add_child(_end_heading)
+	_end_clutch = _label("", 20, TEXT)
+	end_box.add_child(_end_clutch)
+	_end_lost = _label("", 18, LAMPLIGHT)
+	end_box.add_child(_end_lost)
+	_end_you = _label("", 17, DIM)
+	end_box.add_child(_end_you)
 	end_box.add_child(_spacer(6))
-	end_box.add_child(fact)
-	end_box.add_child(_spacer(10))
+	end_box.add_child(_wrapped("FACT_ONE_IN_THOUSAND", 16, DIM, 560.0))
+	end_box.add_child(_wrapped("ACTION_LIGHTS", 16, MOONLIGHT, 560.0))
+	end_box.add_child(_spacer(8))
 	_end_button = _button("PLAY_AGAIN", restart_requested.emit)
 	end_box.add_child(_end_button)
 	root.add_child(_end)
@@ -146,8 +239,9 @@ func _ready() -> void:
 	root.add_child(_pause)
 
 	_title.visible = false
-	_controls.visible = false
-	_stamina_box.visible = false
+	_counts.visible = false
+	show_play_ui(false)
+	_card.visible = false
 	_end.visible = false
 	_pause.visible = false
 
@@ -161,7 +255,6 @@ func _process(delta: float) -> void:
 		_hint.modulate.a = clampf(minf(_hint_left / 0.8, (_clock - _hint_shown_at) / 0.6), 0.0, 1.0)
 
 
-
 func show_title(on: bool) -> void:
 	_title.visible = on
 
@@ -172,9 +265,17 @@ func show_hint(key: String, seconds: float) -> void:
 	_hint_shown_at = _clock
 
 
+func hide_hint() -> void:
+	_hint_left = minf(_hint_left, 0.8)
+
+
 func show_play_ui(on: bool) -> void:
 	_controls.visible = on
 	_stamina_box.visible = on
+	_dial_box.visible = on
+	_edge.visible = on
+	if not on:
+		set_pull(0.0, 0.0)
 
 
 func set_stamina(value: float, tired: bool) -> void:
@@ -184,10 +285,64 @@ func set_stamina(value: float, tired: bool) -> void:
 	_stamina_label.text = "TIRED" if tired else "STAMINA"
 
 
-func show_end(seconds: float, rests: int) -> void:
+func set_counts(reached: int, lost: int, remaining: int) -> void:
+	_counts.visible = true
+	_counts.text = tr("CLUTCH_COUNTS") % [reached, lost, remaining]
+
+
+## Updates the instinct dial: [param angle] is where instinct pulls, relative to
+## the hatchling's heading (radians, positive to the right).
+func set_instinct(angle: float, clarity: float, artificial: float) -> void:
+	_dial.angle = angle
+	_dial.clarity = clarity
+	_dial.artificial = artificial
+	_dial.queue_redraw()
+	# The edge glow only matters when the pull comes from off screen.
+	var off_screen := smoothstep(0.5, 1.4, absf(angle))
+	set_pull(angle, smoothstep(0.4, 0.7, artificial) * off_screen * clampf(clarity * 1.6, 0.0, 1.0))
+
+
+func set_pull(angle: float, strength: float) -> void:
+	var material := _edge.material as ShaderMaterial
+	material.set_shader_parameter("dir", Vector2(sin(angle), -cos(angle)))
+	material.set_shader_parameter("strength", strength)
+	material.set_shader_parameter("aspect", _edge.size.x / maxf(_edge.size.y, 1.0))
+
+
+## Fades the screen to [param alpha] black over [param seconds].
+func fade_to(alpha: float, seconds: float) -> Tween:
+	var tween := create_tween()
+	tween.tween_property(_fade, "modulate:a", alpha, seconds)
+	return tween
+
+
+## The card shown when the player's hatchling is lost.
+func show_lost_card(title_key: String, fact_key: String, can_continue: bool) -> void:
+	_card_title.text = title_key
+	_card_text.text = fact_key
+	_card_button.text = "CARRY_ON" if can_continue else "SEE_RESULTS"
+	_card.visible = true
+	_card.modulate.a = 0.0
+	create_tween().tween_property(_card, "modulate:a", 1.0, 0.8)
+	_card_button.grab_focus()
+
+
+func hide_lost_card() -> void:
+	_card.visible = false
+
+
+func show_end(made_it: bool, total: int, reached: int, lost_to_lights: int, still_out: int, played: int) -> void:
 	show_play_ui(false)
-	_end_time.text = tr("WON_TIME") % ("%d:%02d" % [int(seconds) / 60, int(seconds) % 60])
-	_end_rests.text = tr("WON_RESTS") % rests
+	hide_hint()
+	_end_heading.text = "WON_TITLE" if made_it else "NIGHT_OVER"
+	_end_clutch.text = tr("END_CLUTCH") % [total, reached]
+	_end_lost.text = tr("END_LOST_LIGHTS") % lost_to_lights
+	if still_out > 0:
+		_end_lost.text += "　·　" + tr("END_STILL_OUT") % still_out
+	if played == 1 and made_it:
+		_end_you.text = "END_FIRST_TRY"
+	else:
+		_end_you.text = tr("END_YOU_WERE") % played
 	_end.visible = true
 	_end.modulate.a = 0.0
 	create_tween().tween_property(_end, "modulate:a", 1.0, 1.2)
@@ -208,6 +363,13 @@ func _label(text: String, font_size: int, color: Color, bold := false) -> Label:
 	label.add_theme_color_override("font_color", color)
 	if bold:
 		label.add_theme_font_override("font", BOLD)
+	return label
+
+
+func _wrapped(text: String, font_size: int, color: Color, width: float) -> Label:
+	var label := _label(text, font_size, color)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size.x = width
 	return label
 
 

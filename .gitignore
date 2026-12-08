@@ -1,0 +1,10 @@
+# Godot 4+ cache and imports
+.godot/
+/android/
+
+# Export output (keep the marker that hides it from the Godot importer)
+/build/*
+!/build/.gdignore
+
+# macOS
+.DS_Store

@@ -6,6 +6,10 @@ extends Node3D
 ## the hatchling will be if it carries on as it is, so a hatchling that speeds
 ## up, stops or turns is somewhere else when the bird comes down.
 
+## Something worth hearing happened at [param at]: "gull" for a call (arriving,
+## now and then while circling, and as it dives), "wings" as it pulls up.
+signal sound(kind: StringName, at: Vector3)
+
 enum Mode { AWAY, ARRIVE, CIRCLE, DIVE, CLIMB, CARRY }
 
 ## When each gull arrives, in seconds after the dawn begins.
@@ -36,6 +40,8 @@ var birds: Array[Bird] = []
 ## Hatchlings that dodged a dive, and how long until they can be hunted again.
 var _spared := {}
 var _rng := RandomNumberGenerator.new()
+## Times the calls, apart from _rng so the hunt plays out the same with or without sound.
+var _voice_rng := RandomNumberGenerator.new()
 
 
 class Bird:
@@ -49,6 +55,7 @@ class Bird:
 	var timer := 0.0
 	var hunt_in := 6.0
 	var patrol_in := 0.0
+	var call_in := 3.0
 	var target: Hatchling
 	var strike := Vector2.ZERO
 	var from := Vector3.ZERO
@@ -128,11 +135,16 @@ func advance(delta: float, hatchlings: Array[Hatchling]) -> void:
 				if since_dawn >= bird.arrive_at:
 					bird.mode = Mode.ARRIVE
 					bird.pos = Vector3(bird.centre.x + _rng.randf_range(-8.0, 8.0), 9.0, -42.0)
+					sound.emit(&"gull", bird.pos)
 			Mode.ARRIVE:
 				if _fly(bird, _circle_point(bird), SPEED * 1.5, delta) < 0.6:
 					bird.mode = Mode.CIRCLE
 					bird.hunt_in = _rng.randf_range(HUNT_EVERY.x, HUNT_EVERY.y)
 			Mode.CIRCLE:
+				bird.call_in -= delta
+				if bird.call_in <= 0.0:
+					bird.call_in = _voice_rng.randf_range(5.0, 12.0)
+					sound.emit(&"gull", bird.pos)
 				_patrol(bird, hatchlings, delta)
 				bird.angle += SPEED / RADIUS * delta
 				_fly(bird, _circle_point(bird), SPEED * 1.4, delta)
@@ -146,6 +158,7 @@ func advance(delta: float, hatchlings: Array[Hatchling]) -> void:
 						bird.target = prey
 						bird.mode = Mode.DIVE
 						bird.timer = 0.0
+						sound.emit(&"gull", bird.pos)
 						bird.from = bird.pos
 						bird.strike = prey.pos + prey.velocity() * DIVE_TIME * LEAD
 			Mode.DIVE:
@@ -277,6 +290,7 @@ func _strike(bird: Bird, hatchlings: Array[Hatchling]) -> void:
 			best = d
 			caught = h
 	bird.timer = 0.0
+	sound.emit(&"wings", bird.pos)
 	if caught != null:
 		caught.take(Hatchling.Cause.BIRD)
 		bird.target = caught

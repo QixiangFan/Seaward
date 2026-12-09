@@ -76,6 +76,39 @@ class Builder:
 			for _k in 3:
 				uv2s.append(Vector2(part, 0.0))
 
+	## Adds a triangle facing [param outward], whatever order its points are in.
+	func add_face(p: Vector3, q: Vector3, r: Vector3, color: Color, outward: Vector3) -> void:
+		if (p - r).cross(p - q).dot(outward) < 0.0:
+			add_triangle(p, r, q, color)
+		else:
+			add_triangle(p, q, r, color)
+
+	## Two triangles facing [param outward]; the points go round the quad.
+	func add_quad(p: Vector3, q: Vector3, r: Vector3, s: Vector3, color: Color, outward: Vector3) -> void:
+		add_face(p, q, r, color, outward)
+		add_face(p, r, s, color, outward)
+
+	## A tapering prism from [param from] to [param to], closed at both ends.
+	func add_limb(from: Vector3, to: Vector3, radius_from: float, radius_to: float, color: Color,
+			sides := 5, tip_color := Color(0, 0, 0, 0)) -> void:
+		var dir := (to - from).normalized()
+		var side := dir.cross(Vector3.UP if absf(dir.y) < 0.9 else Vector3.RIGHT).normalized()
+		var up := side.cross(dir).normalized()
+		var near := PackedVector3Array()
+		var far := PackedVector3Array()
+		for j in sides:
+			var a := TAU * j / sides
+			var offset := side * cos(a) + up * sin(a)
+			near.append(from + offset * radius_from)
+			far.append(to + offset * radius_to)
+		var end_color := color if tip_color.a == 0.0 else tip_color
+		for j in sides:
+			var n := (j + 1) % sides
+			var out := (near[j] + near[n]) * 0.5 - from
+			add_quad(near[j], near[n], far[n], far[j], color, out)
+			add_face(far[j], far[n], to, end_color, dir)
+			add_face(near[j], near[n], from, color, -dir)
+
 	func add_mesh(src: Mesh, xform := Transform3D.IDENTITY, color := Color.WHITE,
 			shade_jitter := 0.0, rng: RandomNumberGenerator = null, bumpiness := 0.0) -> void:
 		var arrays := src.surface_get_arrays(0)

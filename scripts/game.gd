@@ -47,6 +47,7 @@ var _overview_time := 0.0
 var _started_at := 0
 var _hints_shown := {}
 var _slipping_for := 0.0
+var _restarting := false
 
 @onready var beach: Beach = $Beach
 @onready var sea: Sea = $Sea
@@ -54,7 +55,7 @@ var _slipping_for := 0.0
 @onready var clutch: Clutch = $Clutch
 @onready var turtle: Turtle = $Turtle
 @onready var camera: ChaseCamera = $ChaseCamera
-@onready var surf: SurfAudio = $SurfAudio
+@onready var sound: SoundScape = $Sound
 @onready var hud: Hud = $HUD
 @onready var moon: DirectionalLight3D = $Moon
 @onready var night: Night = $Night
@@ -65,7 +66,8 @@ var _slipping_for := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for world_node: Node in [beach, sea, lights, night, crabs, birds, fish, clutch, turtle, camera, surf, moon]:
+	get_tree().auto_accept_quit = false
+	for world_node: Node in [beach, sea, lights, night, crabs, birds, fish, clutch, turtle, camera, moon]:
 		world_node.process_mode = Node.PROCESS_MODE_PAUSABLE
 	Engine.time_scale = 1.0
 	get_viewport().disable_3d = false
@@ -101,7 +103,10 @@ func _ready() -> void:
 	turtle.follow(_player)
 
 	camera.setup(turtle, beach, sea)
-	surf.setup(sea, beach, camera)
+	# The sound stays live while paused, so the night is still heard behind the cards.
+	sound.setup(sea, beach, night, turtle)
+	for source: Node in [crabs, birds, fish]:
+		sound.listen_to(source)
 	hud.restart_requested.connect(_restart)
 	hud.resume_requested.connect(_set_paused.bind(false))
 	hud.continue_requested.connect(_carry_on)
@@ -109,10 +114,14 @@ func _ready() -> void:
 	hud.visible = not DevTools.has("hide-ui")
 
 	if skip_title or DevTools.has("skip-title"):
+		if skip_title:
+			# Played again: come back in from the black the last run faded to.
+			hud.fade_from_black(0.8)
 		skip_title = false
 		_start()
 	else:
 		hud.show_title(true)
+		sound.play_music(SoundScape.TITLE_MUSIC, 1.5, -9.0)
 	if DevTools.has("ending"):
 		_jump_to_ending.call_deferred(DevTools.value("ending"))
 
@@ -158,6 +167,10 @@ func _start() -> void:
 	phase = Phase.PLAYING
 	_started_at = Time.get_ticks_msec()
 	hud.show_title(false)
+	# The title music carries over the first moments on the beach, then leaves
+	# the night to itself. (In a browser this is the first music heard: sound
+	# only starts with the click or key press that starts the game.)
+	sound.stop_music(9.0, 5.0)
 	camera.follow()
 	clutch.start()
 	_update_counts()
@@ -176,11 +189,13 @@ func _on_tired_changed(is_tired: bool) -> void:
 
 func _on_entered_water() -> void:
 	DevTools.event("player in the water")
+	sound.splash(turtle.global_position, false)
 	_hint_once("SURF_HINT", 8.0, true)
 
 
 func _on_tumbled() -> void:
 	DevTools.event("player rolled over by a wave")
+	sound.splash(turtle.global_position, true)
 	if _player.tumbles >= 1:
 		_hint_once("TUMBLE_HINT", 6.0, true)
 
@@ -208,6 +223,7 @@ func _on_reached_sea() -> void:
 	DevTools.event("player reached the sea (%d tumbles, %.0f s in the surf)" % [_player.tumbles, _player.swim_time])
 	phase = Phase.OUTRO
 	_made_it = true
+	sound.reached_sea()
 	_outro_left = OUTRO_TIME
 	hud.show_play_ui(false)
 	hud.show_hint("FRENZY_HINT", OUTRO_TIME)
@@ -217,6 +233,7 @@ func _on_reached_sea() -> void:
 func _on_lost(cause: Hatchling.Cause) -> void:
 	DevTools.event("player lost (%s) at (%.1f, %.1f)" % [_cause_name(cause), _player.pos.x, _player.pos.y])
 	phase = Phase.LOSING
+	sound.lost()
 	hud.show_play_ui(false)
 	hud.hide_hint()
 	if cause == Hatchling.Cause.CRAB or cause == Hatchling.Cause.BIRD or cause == Hatchling.Cause.FISH:
@@ -310,13 +327,11 @@ static func _cause_name(cause: Hatchling.Cause) -> String:
 
 
 ## The ending has moved on to the deep sea: the beach is out of sight, so hold
-## it still, stop drawing it and let the surf die away.
+## it still, stop drawing it and let the beach fall silent.
 func _on_deep_sea() -> void:
 	get_tree().paused = true
 	get_viewport().disable_3d = true
-	var tween := create_tween()
-	tween.tween_property(surf, "volume_db", -60.0, 1.5)
-	tween.tween_callback(surf.stop)
+	sound.enter_deep_sea()
 
 
 ## --ending=numbers|deep|actions: shows that page of the ending straight away.
@@ -437,6 +452,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		SoundScape.quit_cleanly(get_tree())
 	# Pause when the window or browser tab loses focus mid-crawl.
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and phase == Phase.PLAYING \
 			and not DevTools.automated():
@@ -449,6 +466,11 @@ func _set_paused(on: bool) -> void:
 
 
 func _restart() -> void:
+	if _restarting:
+		return
+	_restarting = true
+	sound.stop_music(0.5)
+	await hud.fade_to(1.0, 0.5).finished
 	skip_title = true
 	Engine.time_scale = 1.0
 	get_tree().paused = false

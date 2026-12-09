@@ -7,7 +7,7 @@
 [ext_resource type="Script" path="res://scripts/turtle/turtle.gd" id="5_turtle"]
 [ext_resource type="Script" path="res://scripts/turtle/turtle_model.gd" id="6_model"]
 [ext_resource type="Script" path="res://scripts/camera/chase_camera.gd" id="7_camera"]
-[ext_resource type="Script" path="res://scripts/audio/surf_audio.gd" id="8_surf"]
+[ext_resource type="Script" path="res://scripts/audio/sound_scape.gd" id="8_sound"]
 [ext_resource type="Script" path="res://scripts/ui/hud.gd" id="9_hud"]
 [ext_resource type="Script" path="res://scripts/world/shore_lights.gd" id="10_lights"]
 [ext_resource type="Script" path="res://scripts/turtle/clutch.gd" id="11_clutch"]
@@ -102,8 +102,8 @@ near = 0.005
 far = 400.0
 script = ExtResource("7_camera")
 
-[node name="SurfAudio" type="AudioStreamPlayer3D" parent="."]
-script = ExtResource("8_surf")
+[node name="Sound" type="Node3D" parent="."]
+script = ExtResource("8_sound")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 script = ExtResource("9_hud")

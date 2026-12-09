@@ -8,7 +8,7 @@ A short 3D game about a green sea turtle hatchling's first night: digging out of
 
 Roughly one hatchling in a thousand survives to adulthood. The game is meant for all ages, for schools and conservation events, and every danger in it is a real one.
 
-**Status:** early development. Stage 4 is playable: 100 hatchlings from ten nests crawl for the sea on a moonlit beach. The lights of a hotel and promenade behind the dunes draw many of them the wrong way. Ghost crabs wait at their burrows, holes, tyre ruts and fishing line trap the unlucky, and when dawn comes the gulls arrive and the sand heats up. Each way of being lost ends with a short fact card. Reaching the water is not the end: the hatchlings have to dive under the breaking waves and swim out past them, while fish hunt just beyond. The night ends with its numbers, a hatchling swimming off into open water, and four things anyone can do to help.
+**Status:** early development. Stage 5 is playable: 100 hatchlings from ten nests crawl for the sea on a moonlit beach. The lights of a hotel and promenade behind the dunes draw many of them the wrong way. Ghost crabs wait at their burrows, holes, tyre ruts and fishing line trap the unlucky, and when dawn comes the gulls arrive and the sand heats up. Each way of being lost ends with a short fact card. Reaching the water is not the end: the hatchlings have to dive under the breaking waves and swim out past them, while fish hunt just beyond. The night ends with its numbers, a hatchling swimming off into open water, and four things anyone can do to help. The beach can be heard as well as seen: crickets and wind in the dunes, traffic beyond the hotel, waves breaking in time with the ones on screen, gulls, crabs and splashes where they happen, everything muffled under the water, and music over the title and the deep sea.
 
 ### Running it
 
@@ -22,7 +22,8 @@ The project uses the Compatibility renderer so the same build runs in web browse
 
 ### For developers
 
-- `tools/synth_audio.gd` generates the sounds in `audio/`: `godot --headless --path . -s tools/synth_audio.gd`
+- `tools/synth_audio.gd` generates the synthesised sounds in `audio/` (the chimes, the click, the sand scrape and so on): `godot --headless --path . -s tools/synth_audio.gd`
+- `tools/prepare_sounds.py` cuts, loops and encodes the recorded sounds and the music from the original downloads listed in [CREDITS.md](CREDITS.md): put them in one folder and run `python3 tools/prepare_sounds.py <folder>` (needs Python with `numpy` and `soundfile`).
 - `tools/subset_font.py` rebuilds the font subsets in `fonts/` after the text in `i18n/strings.csv` changes (needs Python with `fonttools`).
 - `tests/test_world.gd` checks the terrain, sea, surf, obstacle and hazard maths, and runs whole clutches: `godot --headless --path . -s tests/test_world.gd`
 - A whole run with the autopilot, printing a JSON report: `godot --headless --path . --fixed-fps 60 -- --autopilot --skip-title --report --quit-on-finish` (add `--lights=off` to compare)
@@ -40,7 +41,7 @@ The code is released under the [MIT License](LICENSE). Third-party assets keep t
 
 现实中，大约一千只幼龟里只有一只能活到成年。这款游戏面向全年龄，适合学校和海洋保护活动使用，游戏里的每一种危险都是真实存在的。
 
-**进度：** 早期开发。阶段 4 已经可以玩：月光下，10 个巢穴里的 100 只小海龟一起爬向大海。沙丘后面酒店和步道的灯光会把其中很多只引向错误的方向；鬼蟹守在洞口，沙坑、车辙和渔线会困住运气不好的小海龟；天快亮时海鸥飞来，沙子也越来越烫。每一种死因都会弹出一张简短的知识卡片。到了水边还没结束：小海龟要在浪头打下来时潜到浪底下，游过碎浪区，而碎浪外面还有鱼在捕猎。一夜结束时，会看到这一晚的数字、一只小海龟游向深海的画面，以及人人都能做的 4 件事。
+**进度：** 早期开发。阶段 5 已经可以玩：月光下，10 个巢穴里的 100 只小海龟一起爬向大海。沙丘后面酒店和步道的灯光会把其中很多只引向错误的方向；鬼蟹守在洞口，沙坑、车辙和渔线会困住运气不好的小海龟；天快亮时海鸥飞来，沙子也越来越烫。每一种死因都会弹出一张简短的知识卡片。到了水边还没结束：小海龟要在浪头打下来时潜到浪底下，游过碎浪区，而碎浪外面还有鱼在捕猎。一夜结束时，会看到这一晚的数字、一只小海龟游向深海的画面，以及人人都能做的 4 件事。沙滩上也有声音：沙丘里的蟋蟀和风声，酒店后面的车流声，和画面同步拍岸的海浪，海鸥、鬼蟹和水花都在它们所在的位置响起；潜到水下时一切都变闷；标题画面和深海结局配有音乐。
 
 ### 如何运行
 
@@ -54,7 +55,8 @@ The code is released under the [MIT License](LICENSE). Third-party assets keep t
 
 ### 开发者说明
 
-- `tools/synth_audio.gd` 生成 `audio/` 里的音效：`godot --headless --path . -s tools/synth_audio.gd`
+- `tools/synth_audio.gd` 生成 `audio/` 里用代码合成的音效（提示音、按钮声、爬沙声等）：`godot --headless --path . -s tools/synth_audio.gd`
+- `tools/prepare_sounds.py` 把 [CREDITS.md](CREDITS.md) 里列出的录音和音乐原始文件剪切、做成循环并编码：把下载的文件放进同一个文件夹，运行 `python3 tools/prepare_sounds.py <文件夹>`（需要装了 `numpy` 和 `soundfile` 的 Python）。
 - `i18n/strings.csv` 里的文字改动后，用 `tools/subset_font.py` 重新生成 `fonts/` 里的字体子集（需要装了 `fonttools` 的 Python）。
 - `tests/test_world.gd` 检查地形、海浪、碎浪区、障碍物和各种危险的计算，并跑几窝完整的小海龟：`godot --headless --path . -s tests/test_world.gd`
 - 让自动驾驶完整跑一遍，并输出 JSON 报告：`godot --headless --path . --fixed-fps 60 -- --autopilot --skip-title --report --quit-on-finish`（加上 `--lights=off` 可以对比关灯的情况）

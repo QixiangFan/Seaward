@@ -6,6 +6,10 @@ extends Node3D
 ## it gives up on any that get more than LEASH from home. A caught hatchling is
 ## dragged down into the burrow, and the crab stays below for a while.
 
+## Something worth hearing happened at [param at]: "crab_rush" while a crab runs,
+## "crab_dig" as it drags a hatchling down.
+signal sound(kind: StringName, at: Vector3)
+
 enum Mode { WATCH, RISE, CHASE, RETURN, DRAG, BELOW }
 
 const TRIGGER := 1.0
@@ -37,6 +41,7 @@ class Crab:
 	var target: Hatchling
 	var gait := 0.0
 	var moving := false
+	var scuttle_in := 0.0
 	var node: Node3D
 	var legs: Array[Node3D] = []
 	var eyes: Node3D
@@ -84,7 +89,12 @@ func advance(delta: float, hatchlings: Array[Hatchling]) -> void:
 				crab.timer -= delta
 				if crab.timer <= 0.0:
 					crab.mode = Mode.CHASE
+					crab.scuttle_in = 0.0
 			Mode.CHASE:
+				crab.scuttle_in -= delta
+				if crab.scuttle_in <= 0.0:
+					crab.scuttle_in = 0.9
+					sound.emit(&"crab_rush", _crab_at(crab))
 				if not _still_prey(crab.target, crab.home):
 					crab.target = _nearest(hatchlings, crab.home, LEASH, crab.pos)
 				if crab.target == null:
@@ -92,6 +102,7 @@ func advance(delta: float, hatchlings: Array[Hatchling]) -> void:
 				elif _run(crab, crab.target.pos, SPEED, delta) < GRAB + Hatchling.RADIUS:
 					crab.target.take(Hatchling.Cause.CRAB)
 					crab.mode = Mode.DRAG
+					sound.emit(&"crab_dig", _crab_at(crab))
 					crab.timer = 0.0
 			Mode.RETURN:
 				if _run(crab, crab.home, RETURN_SPEED, delta) < 0.02:
@@ -116,6 +127,10 @@ func advance(delta: float, hatchlings: Array[Hatchling]) -> void:
 				if crab.timer <= 0.0:
 					crab.pos = crab.home
 					crab.mode = Mode.WATCH
+
+
+func _crab_at(crab: Crab) -> Vector3:
+	return Vector3(crab.pos.x, beach.height_at(crab.pos.x, crab.pos.y) + 0.02, crab.pos.y)
 
 
 ## Where the crab after [param h] is, or Vector2.INF if none is.
@@ -198,7 +213,8 @@ func _update_nodes() -> void:
 			var phase := crab.gait + (k % 4) * 1.6 + (k / 4) * PI
 			var swing := sin(phase) * 0.45 if crab.moving else 0.0
 			crab.legs[k].rotation.y = swing
-			crab.legs[k].rotation.z = (0.35 + maxf(0.0, cos(phase)) * 0.3 * float(crab.moving)) * (1.0 if k < 4 else -1.0)
+			# Lift each foot as it swings forward (the same sign raises a leg on either side).
+			crab.legs[k].rotation.z = maxf(0.0, cos(phase)) * 0.3 * float(crab.moving)
 
 
 func _build_crab(crab: Crab, material: Material) -> void:
@@ -206,37 +222,69 @@ func _build_crab(crab: Crab, material: Material) -> void:
 	node.name = "Crab"
 	add_child(node)
 	var b := LowPoly.Builder.new()
-	# Carapace, a little wider than long, and the eyes up on stalks.
-	b.add_mesh(LowPoly.sphere(8, 4), Transform3D(Basis.from_scale(Vector3(0.05, 0.02, 0.042)),
-			Vector3(0, 0.012, 0)), BODY)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = crabs.size() * 7 + 1
+	# A boxy carapace, a little wider than long, pale like the sand it hides on.
+	var shell := LowPoly.sphere(8, 4)
+	var arrays := shell.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	for v in verts.size():
+		var p := verts[v]
+		# Square off the outline and flatten the back.
+		var q := Vector2(p.x, p.z)
+		var r := q.length()
+		if r > 0.0001:
+			q = q / r * pow(r * 2.0, 0.55) * 0.5 * (1.0 + 0.2 * absf(sin(2.0 * atan2(q.y, q.x))))
+		verts[v] = Vector3(q.x * 0.052, p.y * 0.022 + 0.012, q.y * 0.044)
+	for t in index.size() / 3:
+		var pa := verts[index[t * 3]]
+		var pb := verts[index[t * 3 + 1]]
+		var pc := verts[index[t * 3 + 2]]
+		var mid := (pa + pb + pc) / 3.0
+		var shade := rng.randf_range(0.93, 1.05)
+		var color := BODY * shade
+		color.a = 1.0
+		b.add_face(pa, pb, pc, color, mid - Vector3(0.0, 0.012, 0.0))
 	for side: float in [-1.0, 1.0]:
-		var stalk := CylinderMesh.new()
-		stalk.top_radius = 0.0025
-		stalk.bottom_radius = 0.003
-		stalk.height = 0.024
-		stalk.radial_segments = 5
-		stalk.rings = 1
-		b.add_mesh(stalk, Transform3D(Basis(Vector3.BACK, side * 0.25), Vector3(side * 0.012, 0.03, -0.016)), BODY * 0.95)
-		b.add_mesh(LowPoly.sphere(5, 3), Transform3D(Basis.from_scale(Vector3(0.008, 0.012, 0.008)),
-				Vector3(side * 0.015, 0.043, -0.016)), Color(0.05, 0.05, 0.05))
-		# One claw is bigger than the other.
-		var claw := 0.02 if side < 0.0 else 0.014
-		b.add_mesh(LowPoly.sphere(6, 3), Transform3D(Basis.from_scale(Vector3(claw * 0.8, claw * 0.6, claw * 1.2)),
-				Vector3(side * 0.02, 0.012, -0.03)), BODY * 1.05)
+		# Eyes on stalks at the front corners: the dark eye runs most of the stalk.
+		var root := Vector3(side * 0.016, 0.02, -0.02)
+		var top := Vector3(side * 0.02, 0.046, -0.019)
+		b.add_limb(root, top.lerp(root, 0.45), 0.0032, 0.003, BODY * 0.95)
+		b.add_limb(top.lerp(root, 0.45), top, 0.0045, 0.0035, Color(0.12, 0.11, 0.1), 6)
+		# Claws: one bigger than the other, each an arm, a palm and two fingers.
+		var size := 1.3 if side < 0.0 else 0.9
+		var shoulder := Vector3(side * 0.02, 0.012, -0.018)
+		var elbow := Vector3(side * 0.03, 0.014, -0.032)
+		var wrist := Vector3(side * 0.018, 0.012, -0.042 - 0.004 * size)
+		b.add_limb(shoulder, elbow, 0.004, 0.0045 * size, BODY * 0.97)
+		b.add_limb(elbow, wrist, 0.0055 * size, 0.0065 * size, BODY * 1.04, 6)
+		var tip := wrist + Vector3(-side * 0.012 * size, 0.0, -0.006 * size)
+		b.add_limb(wrist + Vector3(0.0, 0.0025 * size, 0.0), tip + Vector3(0.0, 0.002, 0.0), 0.003 * size, 0.0008,
+				BODY * 0.9, 4, Color(0.3, 0.27, 0.22))
+		b.add_limb(wrist - Vector3(0.0, 0.002 * size, 0.0), tip - Vector3(0.0, 0.0015, 0.002), 0.0025 * size, 0.0008,
+				BODY * 0.9, 4, Color(0.3, 0.27, 0.22))
 	var body := MeshInstance3D.new()
 	body.mesh = b.commit()
 	body.material_override = material
 	node.add_child(body)
-	var leg_mesh := LowPoly.flatten(BoxMesh.new(), Transform3D(Basis.from_scale(Vector3(0.04, 0.005, 0.007)),
-			Vector3(0.02, 0, 0)), BODY * 0.92)
+	# Legs: up to a knee, then down to the sand, along +X from the hinge.
+	var leg_builder := LowPoly.Builder.new()
+	var knee := Vector3(0.024, 0.016, 0.0)
+	var foot := Vector3(0.047, -0.02, 0.0)
+	leg_builder.add_limb(Vector3.ZERO, knee, 0.0034, 0.003, BODY * 0.93, 4)
+	leg_builder.add_limb(knee, foot, 0.0028, 0.0009, BODY * 0.88, 4, Color(0.35, 0.31, 0.25))
+	var leg_mesh := leg_builder.commit()
 	for k in 8:
 		var side := 1.0 if k < 4 else -1.0
 		var leg := MeshInstance3D.new()
 		leg.mesh = leg_mesh
 		leg.material_override = material
 		var hinge := Node3D.new()
-		hinge.position = Vector3(side * 0.02, 0.01, -0.012 + (k % 4) * 0.009)
-		hinge.rotation.y = 0.0 if side > 0.0 else PI
+		var row := k % 4
+		hinge.position = Vector3(side * 0.022, 0.01, -0.012 + row * 0.009)
+		# Fanned out: the front legs reach forward, the back ones back.
+		hinge.rotation.y = (0.0 if side > 0.0 else PI) + side * (0.35 - row * 0.25)
 		node.add_child(hinge)
 		var swing := Node3D.new()
 		hinge.add_child(swing)

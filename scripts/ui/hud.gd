@@ -25,6 +25,9 @@ const FISH_GLOW := Color(0.35, 0.95, 0.85)
 ## The countdown bar fills from night blue to sunrise orange.
 const NIGHT_BLUE := Color(0.45, 0.55, 0.85)
 const SUNRISE := Color(1.0, 0.66, 0.38)
+## A soft tick on every button, and a chime as a lost card appears.
+const CLICK := preload("res://audio/click.res")
+const CHIME_CARD := preload("res://audio/chime_card.res")
 ## How each cause is listed on the end panel.
 const CAUSE_KEYS := {
 	Hatchling.Cause.LIGHTS: "END_CAUSE_LIGHTS",
@@ -45,6 +48,7 @@ const ACTIONS := [
 const BOLD := preload("res://fonts/NotoSansSC-Bold.subset.otf")
 const EDGE_GLOW := preload("res://shaders/edge_glow.gdshader")
 
+var _ui_sound: AudioStreamPlayer
 var _title: VBoxContainer
 var _press: Label
 var _hint: PanelContainer
@@ -160,6 +164,9 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = _make_theme()
 	add_child(root)
+	_ui_sound = AudioStreamPlayer.new()
+	_ui_sound.bus = SoundScape.UI_BUS
+	add_child(_ui_sound)
 
 	# Glow at the screen edge on the side the lights are pulling from.
 	_edge = ColorRect.new()
@@ -483,6 +490,11 @@ func fade_to(alpha: float, seconds: float) -> Tween:
 	return tween
 
 
+func fade_from_black(seconds: float) -> Tween:
+	_fade.modulate.a = 1.0
+	return fade_to(0.0, seconds)
+
+
 ## The card shown when the player's hatchling is lost.
 func show_lost_card(title_key: String, fact_key: String, can_continue: bool) -> void:
 	_card_title.text = title_key
@@ -490,6 +502,7 @@ func show_lost_card(title_key: String, fact_key: String, can_continue: bool) -> 
 	_card_button.text = "CARRY_ON" if can_continue else "SEE_RESULTS"
 	_card.visible = true
 	_card.modulate.a = 0.0
+	_play(CHIME_CARD, -12.0)
 	create_tween().tween_property(_card, "modulate:a", 1.0, 0.8)
 	_card_button.grab_focus()
 
@@ -632,8 +645,15 @@ func _button(key: String, on_pressed: Callable) -> Button:
 	button.text = key
 	button.custom_minimum_size = Vector2(220.0, 46.0)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	button.pressed.connect(_play.bind(CLICK, -14.0))
 	button.pressed.connect(on_pressed)
 	return button
+
+
+func _play(stream: AudioStream, volume_db: float) -> void:
+	_ui_sound.stream = stream
+	_ui_sound.volume_db = volume_db
+	_ui_sound.play()
 
 
 func _spacer(height: float) -> Control:

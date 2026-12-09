@@ -13,6 +13,12 @@ render_mode specular_schlick_ggx;
 uniform vec3 pivots[6];
 uniform vec4 pose = vec4(0.0, 0.0, 1.0, 0.0);
 uniform bool per_instance = false;
+// Siblings that pass right by the camera would fill the screen; they dissolve
+// between these distances (metres) instead.
+uniform float near_fade_start = 0.24;
+uniform float near_fade_end = 0.11;
+
+varying float near_fade;
 
 mat3 rot_x(float a) {
 	float c = cos(a);
@@ -34,6 +40,8 @@ mat3 rot_z(float a) {
 
 void vertex() {
 	vec4 p = per_instance ? INSTANCE_CUSTOM : pose;
+	float to_camera = length((MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+	near_fade = per_instance ? smoothstep(near_fade_end, near_fade_start, to_camera) : 1.0;
 	float t = TAU * p.x;
 	float effort = p.y;
 	bool swimming = p.z > 1.5;
@@ -78,7 +86,19 @@ void vertex() {
 }
 
 void fragment() {
+	// Screen-door dissolve: drop a growing share of pixels in a 4x4 pattern.
+	if (near_fade < 1.0) {
+		ivec2 q = ivec2(FRAGCOORD.xy) % 4;
+		int bayer[16] = int[](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+		if (near_fade * 16.0 <= float(bayer[q.y * 4 + q.x])) {
+			discard;
+		}
+	}
 	ALBEDO = COLOR.rgb;
-	ROUGHNESS = 0.65;
-	SPECULAR = 0.35;
+	// The vertex colour's alpha says how wet and shiny a part is: the shell and
+	// eyes most, the skin less, the underside least. Matte parts get almost no
+	// specular: seen from the low camera the flippers are at grazing angles, where
+	// any reflection of the sky would make them look pale.
+	ROUGHNESS = mix(0.9, 0.3, COLOR.a);
+	SPECULAR = 0.6 * COLOR.a * COLOR.a;
 }

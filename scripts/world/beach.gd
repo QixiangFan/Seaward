@@ -746,7 +746,7 @@ func _scatter_scenery() -> void:
 			node.position = Vector3(mid.x, ground + o.radius * 0.35, mid.y)
 			node.rotation.y = rng.randf() * TAU
 		else:
-			node.mesh = _log_mesh(o.a.distance_to(o.b) + o.radius, o.radius, rng)
+			node.mesh = BeachProps.driftwood(o.a.distance_to(o.b) + o.radius, o.radius, rng)
 			node.position = Vector3(mid.x, ground + o.radius * 0.7, mid.y)
 			node.rotation.y = -(o.b - o.a).angle()
 		_generated.add_child(node)
@@ -799,18 +799,6 @@ func _traces_scenery(rng: RandomNumberGenerator, material: Material) -> Node3D:
 		hole.position = Vector3(burrow.x, height_at(burrow.x, burrow.y), burrow.y)
 		group.add_child(hole)
 	return group
-
-
-func _log_mesh(length: float, radius: float, rng: RandomNumberGenerator) -> ArrayMesh:
-	var cylinder := CylinderMesh.new()
-	cylinder.top_radius = radius * 0.85
-	cylinder.bottom_radius = radius
-	cylinder.height = length
-	cylinder.radial_segments = 7
-	cylinder.rings = 2
-	# Lay the cylinder along +X.
-	var lay := Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3.ZERO)
-	return LowPoly.flatten(cylinder, lay, Color(0.5, 0.45, 0.38), 0.1, rng)
 
 
 func _wrack(rng: RandomNumberGenerator, material: Material) -> MultiMeshInstance3D:

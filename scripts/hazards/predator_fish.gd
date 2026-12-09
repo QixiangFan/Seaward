@@ -9,6 +9,10 @@ extends Node3D
 ## once the fish has lunged is somewhere else when it gets there. A fish that
 ## has eaten goes deep for a while.
 
+## Something worth hearing happened at [param at]: "fish_lunge" as a fish starts
+## a lunge, "fish_strike" when it catches a hatchling.
+signal sound(kind: StringName, at: Vector3)
+
 enum Mode { CRUISE, TURN, CHARGE, MISSED, FEED, DEEP }
 
 ## Where along the beach (x) each fish keeps to, and how far either side it roams.
@@ -126,6 +130,7 @@ func advance(delta: float, hatchlings: Array[Hatchling]) -> void:
 					caught.take(Hatchling.Cause.FISH)
 					f.target = caught
 					f.mode = Mode.FEED
+					sound.emit(&"fish_strike", Vector3(f.pos.x, Sea.BASE_LEVEL, f.pos.y))
 					f.timer = 0.0
 				elif f.charge_left <= 0.0:
 					f.target = null
@@ -213,6 +218,7 @@ func _lunge(f: Fish) -> void:
 	f.heading = Hatchling.heading_towards(to)
 	f.charge_left = to.length() + CHARGE_EXTRA
 	f.mode = Mode.CHARGE
+	sound.emit(&"fish_lunge", Vector3(f.pos.x, Sea.BASE_LEVEL, f.pos.y))
 
 
 ## Cruises towards its current goal, picking a new one on arrival.

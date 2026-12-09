@@ -17,6 +17,7 @@ func _ready() -> void:
 	_scrape = AudioStreamPlayer.new()
 	_scrape.stream = SCRAPE
 	_scrape.volume_db = -16.0
+	_scrape.bus = SoundScape.WORLD_BUS
 	add_child(_scrape)
 	visible = false
 

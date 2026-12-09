@@ -1,18 +1,29 @@
 extends SceneTree
-## Generates the game's procedural sounds and saves them as resources:
-##   audio/surf_loop.res    one wave cycle of surf, looping in step with the Sea
-##   audio/sand_scrape.res  a flipper stroke in dry sand
-## All sound is made here from filtered noise, so there are no third-party files.
+## Generates the game's synthesised sounds and saves them as resources:
+##   audio/sand_scrape.res   a flipper stroke in dry sand
+##   audio/crab_scuttle.res  a ghost crab's legs racing over the sand
+##   audio/bubbles.res       a hatchling diving under
+##   audio/chime_card.res    a fact card appearing
+##   audio/chime_sea.res     the player's hatchling reaching the sea
+##   audio/lost_tone.res     the player's hatchling being lost
+##   audio/click.res         a button
+## They are made here from noise and sine waves, so there are no third-party
+## files. The recorded sounds are cut by tools/prepare_sounds.py instead.
 ##
-## Run after changing the wave timing in scripts/world/sea.gd:
 ##   godot --headless --path . -s tools/synth_audio.gd
 
 const RATE := 22050
+const CHIME_RATE := 44100
 
 
 func _initialize() -> void:
-	_save(_surf(), "res://audio/surf_loop.res")
 	_save(_scrape(), "res://audio/sand_scrape.res")
+	_save(_scuttle(), "res://audio/crab_scuttle.res")
+	_save(_bubbles(), "res://audio/bubbles.res")
+	_save(_chime([659.26, 987.77], 0.14, 1.4, 0.5), "res://audio/chime_card.res")
+	_save(_chime([587.33, 739.99, 880.0, 1174.66], 0.16, 1.8, 0.6), "res://audio/chime_sea.res")
+	_save(_chime([440.0, 329.63], 0.32, 1.6, 0.0), "res://audio/lost_tone.res")
+	_save(_click(), "res://audio/click.res")
 	quit()
 
 
@@ -24,62 +35,6 @@ func _save(wav: AudioStreamWAV, path: String) -> void:
 ## One-pole low-pass coefficient for a cutoff frequency.
 static func _alpha(cutoff: float) -> float:
 	return 1.0 - exp(-TAU * cutoff / RATE)
-
-
-## Rises over [param attack] after [param start], then dies away (phase units).
-static func _envelope(p: float, start: float, attack: float, decay: float) -> float:
-	if p < start:
-		return 0.0
-	if p < start + attack:
-		return smoothstep(0.0, 1.0, (p - start) / attack)
-	return exp(-3.0 * (p - start - attack) / decay)
-
-
-static func _bell(p: float, start: float, end: float) -> float:
-	if p <= start or p >= end:
-		return 0.0
-	return sin(PI * (p - start) / (end - start))
-
-
-func _surf() -> AudioStreamWAV:
-	var count := int(Sea.PERIOD * RATE)
-	var fade := int(0.3 * RATE)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4
-	var samples := PackedFloat32Array()
-	samples.resize(count + fade)
-	var low := 0.0
-	var mid_lp := 0.0
-	var rumble := 0.0
-	var fizz := 0.0
-	var a_low := _alpha(500.0)
-	var a_mid := _alpha(2200.0)
-	var a_rumble := _alpha(140.0)
-	for i in count + fade:
-		var p := fposmod(float(i) / RATE, Sea.PERIOD) / Sea.PERIOD
-		var w := rng.randf() * 2.0 - 1.0
-		low += a_low * (w - low)
-		mid_lp += a_mid * (w - mid_lp)
-		rumble += a_rumble * (w - rumble)
-		var mid := mid_lp - low
-		var hiss := w - mid_lp
-		if rng.randf() < 0.02:
-			fizz = rng.randf()  # bubbles popping as the water drains
-		fizz *= 0.995
-		var crash := _envelope(p, Sea.BREAK_PHASE - 0.01, 0.03, 0.2)
-		var rush := _envelope(p, Sea.BREAK_PHASE + 0.02, 0.08, 0.18)
-		var drain := _bell(p, Sea.RUNUP_END - 0.02, Sea.BACKWASH_END)
-		var s := rumble * 1.8 * (0.8 + 0.2 * sin(TAU * p))  # distant surf, always there
-		s += crash * (low * 2.6 + mid * 1.2)
-		s += rush * mid * 0.9
-		s += drain * hiss * (0.25 + fizz * 0.6)
-		samples[i] = s
-	# Cross-fade the extra tail into the head so the loop has no seam.
-	for i in fade:
-		var t := float(i) / fade
-		samples[i] = samples[i] * t + samples[count + i] * (1.0 - t)
-	samples.resize(count)
-	return _to_wav(samples, true)
 
 
 func _scrape() -> AudioStreamWAV:
@@ -102,7 +57,84 @@ func _scrape() -> AudioStreamWAV:
 	return _to_wav(samples, false)
 
 
-func _to_wav(samples: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
+## A ghost crab's eight legs ticking over the sand, fast and uneven, for about
+## a second.
+func _scuttle() -> AudioStreamWAV:
+	var count := int(1.0 * RATE)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var samples := PackedFloat32Array()
+	samples.resize(count)
+	var hp := 0.0
+	var tick := 0.0
+	var next := 0
+	for i in count:
+		var t := float(i) / RATE
+		if i >= next:
+			tick = rng.randf_range(0.5, 1.0)
+			next = i + int(RATE * rng.randf_range(0.012, 0.045))
+		var w := rng.randf() * 2.0 - 1.0
+		hp += _alpha(2500.0) * (w - hp)
+		var click := (w - hp) * tick
+		tick *= 0.9
+		var sand := (w - hp) * 0.06
+		samples[i] = (click + sand) * minf(1.0, t / 0.05) * minf(1.0, (1.0 - t) / 0.2)
+	return _to_wav(samples, false)
+
+
+## Air escaping as a hatchling ducks under: a dozen small rising bloops.
+func _bubbles() -> AudioStreamWAV:
+	var count := int(0.8 * RATE)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var samples := PackedFloat32Array()
+	samples.resize(count)
+	for k in 14:
+		var start := int(RATE * rng.randf_range(0.0, 0.5) * (0.4 + 0.6 * float(k) / 14.0))
+		var f0 := rng.randf_range(350.0, 900.0)
+		var length := int(RATE * rng.randf_range(0.03, 0.07))
+		var amp := rng.randf_range(0.3, 1.0)
+		var phase := 0.0
+		for j in length:
+			var i := start + j
+			if i >= count:
+				break
+			var t := float(j) / RATE
+			phase += TAU * f0 * (1.0 + 2.5 * t / (float(length) / RATE)) / RATE
+			samples[i] += sin(phase) * amp * exp(-t / 0.018) * minf(1.0, t / 0.002)
+	return _to_wav(samples, false)
+
+
+## Soft bells: [param notes] (Hz) struck [param step] seconds apart, ringing for
+## about [param ring] seconds. [param shimmer] adds a faint octave above.
+func _chime(notes: Array, step: float, ring: float, shimmer: float) -> AudioStreamWAV:
+	var count := int((step * notes.size() + ring) * CHIME_RATE)
+	var samples := PackedFloat32Array()
+	samples.resize(count)
+	for k in notes.size():
+		var f: float = notes[k]
+		var start := int(k * step * CHIME_RATE)
+		for i in range(start, count):
+			var t := float(i - start) / CHIME_RATE
+			var env := minf(1.0, t / 0.006) * exp(-t / (ring * 0.35))
+			var tone := sin(TAU * f * t) + 0.25 * sin(TAU * f * 2.0 * t) * exp(-t / 0.25) \
+					+ shimmer * 0.12 * sin(TAU * f * 4.0 * t) * exp(-t / 0.15)
+			samples[i] += tone * env * (1.0 - 0.15 * k)
+	return _to_wav(samples, false, CHIME_RATE)
+
+
+## A short, soft tick.
+func _click() -> AudioStreamWAV:
+	var count := int(0.04 * CHIME_RATE)
+	var samples := PackedFloat32Array()
+	samples.resize(count)
+	for i in count:
+		var t := float(i) / CHIME_RATE
+		samples[i] = sin(TAU * 1800.0 * t) * exp(-t / 0.006) + 0.5 * sin(TAU * 900.0 * t) * exp(-t / 0.01)
+	return _to_wav(samples, false, CHIME_RATE)
+
+
+func _to_wav(samples: PackedFloat32Array, loop: bool, rate := RATE) -> AudioStreamWAV:
 	var peak := 0.0
 	for s in samples:
 		peak = maxf(peak, absf(s))
@@ -113,7 +145,7 @@ func _to_wav(samples: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
 		bytes.encode_s16(i * 2, int(clampf(samples[i] * gain, -1.0, 1.0) * 32767.0))
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = RATE
+	wav.mix_rate = rate
 	wav.stereo = false
 	wav.data = bytes
 	if loop:

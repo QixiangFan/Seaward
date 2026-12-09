@@ -81,7 +81,7 @@ func finished(report: Dictionary) -> void:
 	if has("report"):
 		print("SEAWARD_REPORT ", JSON.stringify(report))
 	if has("quit-on-finish"):
-		get_tree().quit()
+		SoundScape.quit_cleanly(get_tree())
 
 
 func _process(delta: float) -> void:
@@ -90,10 +90,10 @@ func _process(delta: float) -> void:
 		var at: float = _shot_times.pop_front()
 		_save_shot(_shots_dir.path_join("shot_%05.1f.png" % at))
 		if _shot_times.is_empty() and not has("quit-on-finish") and _quit_after < 0.0:
-			get_tree().quit()
+			SoundScape.quit_cleanly(get_tree())
 	if _quit_after >= 0.0 and _clock >= _quit_after:
 		_quit_after = -1.0
-		get_tree().quit()
+		SoundScape.quit_cleanly(get_tree())
 
 
 func _save_shot(path: String) -> void:
@@ -113,4 +113,4 @@ func _take_screenshot(path: String) -> void:
 	for _frame in WARMUP_FRAMES:
 		await get_tree().process_frame
 	await _save_shot(path)
-	get_tree().quit()
+	SoundScape.quit_cleanly(get_tree())

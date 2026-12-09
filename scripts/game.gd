@@ -2,8 +2,10 @@ extends Node3D
 ## Runs one night on the beach: the title shot, the clutch's crawl, losing a
 ## hatchling and carrying on as a sibling, the swim out through the surf, the look
 ## back at the rest of the clutch, and the ending. Owns the wiring between the
-## world, the night's clock, the predators, the clutch, the player's turtle, the
-## camera and the HUD.
+## world, the night's clock, the predators, the visitors, the clutch, the
+## player's turtle, the camera and the HUD. Which night it is (the beach, how
+## hard, what protections) comes from NightPlan; menus reload the scene to start
+## another.
 
 enum Phase { TITLE, PLAYING, LOSING, CARD, OUTRO, OVERVIEW, END }
 
@@ -28,14 +30,19 @@ const CARDS := {
 	Hatchling.Cause.TANGLED: ["LOST_TANGLED_TITLE", "FACT_LITTER"],
 	Hatchling.Cause.SUN: ["LOST_SUN_TITLE", "FACT_SUN"],
 	Hatchling.Cause.FISH: ["LOST_FISH_TITLE", "FACT_FISH"],
+	Hatchling.Cause.TRAMPLED: ["LOST_TRAMPLED_TITLE", "FACT_TORCHES"],
 }
 ## How far from a burrow the crab's eyes are worth pointing out (m), and from
 ## a fish.
 const EYES_HINT_REACH := 3.2
 const FISH_HINT_REACH := 2.5
+## How close a lit torch is worth pointing out (m).
+const TORCH_HINT_REACH := 7.0
 
 ## Set before reloading the scene so a restart skips the title.
 static var skip_title := false
+## Set before reloading the scene, which then fades in from black.
+static var reloaded := false
 
 var phase := Phase.TITLE
 var _player: Hatchling
@@ -48,6 +55,7 @@ var _started_at := 0
 var _hints_shown := {}
 var _slipping_for := 0.0
 var _restarting := false
+var _seed := 0
 
 @onready var beach: Beach = $Beach
 @onready var sea: Sea = $Sea
@@ -62,12 +70,15 @@ var _restarting := false
 @onready var crabs: GhostCrabs = $GhostCrabs
 @onready var birds: Seabirds = $Seabirds
 @onready var fish: PredatorFish = $PredatorFish
+@onready var visitors: Visitors = $Visitors
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().auto_accept_quit = false
-	for world_node: Node in [beach, sea, lights, night, crabs, birds, fish, clutch, turtle, camera, moon]:
+	Settings.load_once()
+	Settings.apply()
+	for world_node: Node in [beach, sea, lights, night, crabs, birds, fish, visitors, clutch, turtle, camera, moon]:
 		world_node.process_mode = Node.PROCESS_MODE_PAUSABLE
 	Engine.time_scale = 1.0
 	get_viewport().disable_3d = false
@@ -79,7 +90,7 @@ func _ready() -> void:
 	world.environment = world.environment.duplicate(true)
 	var environment := world.environment
 	lights.sky_material = environment.sky.sky_material
-	lights.lights_on = DevTools.value("lights", "on") != "off"
+	lights.lights_on = DevTools.value("lights", "on") != "off" and not NightPlan.lights_off
 	night.environment = environment
 	night.sky_material = environment.sky.sky_material
 	night.light = moon
@@ -87,8 +98,8 @@ func _ready() -> void:
 	night.time = DevTools.value("night-start", "0").to_float()
 
 	var size := DevTools.value("clutch", str(Clutch.SIZE)).to_int()
-	var seed_value := DevTools.value("seed", str(randi())).to_int()
-	clutch.setup(size, seed_value, Beach.NESTS)
+	_seed = NightPlan.seed_value if NightPlan.seed_value >= 0 else DevTools.value("seed", str(randi())).to_int()
+	clutch.setup(size, _seed, Beach.NESTS)
 	clutch.focus = camera
 	clutch.counts_changed.connect(_update_counts)
 	_player = clutch.player
@@ -105,23 +116,32 @@ func _ready() -> void:
 	camera.setup(turtle, beach, sea)
 	# The sound stays live while paused, so the night is still heard behind the cards.
 	sound.setup(sea, beach, night, turtle)
-	for source: Node in [crabs, birds, fish]:
+	for source: Node in [crabs, birds, fish, visitors]:
 		sound.listen_to(source)
+	hud.start_requested.connect(func() -> void:
+		if phase == Phase.TITLE:
+			_start())
+	hud.protect_requested.connect(_protect_night)
+	hud.new_night_requested.connect(_new_night)
+	hud.title_requested.connect(_to_title)
 	hud.restart_requested.connect(_restart)
 	hud.resume_requested.connect(_set_paused.bind(false))
 	hud.continue_requested.connect(_carry_on)
 	hud.deep_sea_started.connect(_on_deep_sea)
 	hud.visible = not DevTools.has("hide-ui")
 
+	if reloaded:
+		# Come back in from the black the last run faded to.
+		hud.fade_from_black(0.8)
+		reloaded = false
 	if skip_title or DevTools.has("skip-title"):
-		if skip_title:
-			# Played again: come back in from the black the last run faded to.
-			hud.fade_from_black(0.8)
 		skip_title = false
 		_start()
 	else:
 		hud.show_title(true)
 		sound.play_music(SoundScape.TITLE_MUSIC, 1.5, -9.0)
+		if DevTools.has("panel"):
+			hud.open_panel_named(DevTools.value("panel"))
 	if DevTools.has("ending"):
 		_jump_to_ending.call_deferred(DevTools.value("ending"))
 
@@ -138,7 +158,7 @@ func _make_controller(h: Hatchling) -> RefCounted:
 	if DevTools.has("autopilot"):
 		if DevTools.value("autopilot") == "naive":
 			return TurtleControllers.Naive.new(h)
-		return TurtleControllers.Autopilot.new(h, beach, crabs, birds, fish)
+		return TurtleControllers.Autopilot.new(h, beach, crabs, birds, fish, visitors)
 	return TurtleControllers.Player.new(h)
 
 
@@ -166,6 +186,12 @@ func _unwatch(h: Hatchling) -> void:
 func _start() -> void:
 	phase = Phase.PLAYING
 	_started_at = Time.get_ticks_msec()
+	# A new night is as hard as the settings say; a protected one is as hard as
+	# the night it is compared with. (Scripted runs set theirs with --difficulty.)
+	if not NightPlan.is_protected() and not DevTools.automated():
+		NightPlan.difficulty = Settings.difficulty
+	Difficulty.apply_to(_player, NightPlan.difficulty)
+	night.length_scale = Difficulty.NIGHT[NightPlan.difficulty]
 	hud.show_title(false)
 	# The title music carries over the first moments on the beach, then leaves
 	# the night to itself. (In a browser this is the first music heard: sound
@@ -179,7 +205,7 @@ func _start() -> void:
 func _on_emerged() -> void:
 	hud.show_play_ui(true)
 	if _played == 1:
-		hud.show_hint("INTRO_HINT", 7.0)
+		hud.show_hint("PROTECTED_HINT" if NightPlan.is_protected() else "INTRO_HINT", 7.0)
 
 
 func _on_tired_changed(is_tired: bool) -> void:
@@ -236,7 +262,7 @@ func _on_lost(cause: Hatchling.Cause) -> void:
 	sound.lost()
 	hud.show_play_ui(false)
 	hud.hide_hint()
-	if cause == Hatchling.Cause.CRAB or cause == Hatchling.Cause.BIRD or cause == Hatchling.Cause.FISH:
+	if cause in [Hatchling.Cause.CRAB, Hatchling.Cause.BIRD, Hatchling.Cause.FISH, Hatchling.Cause.TRAMPLED]:
 		# Back off enough to see what happens: a gull carries its catch high.
 		match cause:
 			Hatchling.Cause.BIRD:
@@ -271,6 +297,7 @@ func _carry_on() -> void:
 		return
 	_unwatch(_player)
 	clutch.set_player(next)
+	Difficulty.apply_to(next, NightPlan.difficulty)
 	_player = next
 	_played += 1
 	_controller.hatchling = next
@@ -299,10 +326,19 @@ func _begin_overview() -> void:
 func _finish() -> void:
 	phase = Phase.END
 	Engine.time_scale = 1.0
-	hud.show_end(_made_it, clutch.hatchlings.size(), clutch.reached, clutch.lost_by, clutch.remaining(), _played)
+	var compare: Dictionary = Settings.first_night if NightPlan.is_protected() else {}
+	hud.show_end(_made_it, clutch.hatchlings.size(), clutch.reached, clutch.lost_by, clutch.remaining(), _played,
+			compare)
 	var causes := {}
 	for cause: Hatchling.Cause in clutch.lost_by:
 		causes[_cause_name(cause)] = clutch.lost_by[cause]
+	# Remember an unprotected night, to compare a protected one with.
+	if not NightPlan.is_protected() and not DevTools.automated():
+		Settings.first_night = {
+			"seed": _seed, "difficulty": NightPlan.difficulty, "total": clutch.hatchlings.size(),
+			"reached": clutch.reached, "lost_by": causes,
+		}
+		Settings.save()
 	DevTools.finished({
 		"result": "reached_sea" if _made_it else "lost",
 		"hatchlings_played": _played,
@@ -313,6 +349,8 @@ func _finish() -> void:
 		"still_out": clutch.remaining(),
 		"night_time": snappedf(night.time, 0.1),
 		"lights": lights.lights_on,
+		"protected": [NightPlan.lights_off, NightPlan.flat, NightPlan.clean, NightPlan.careful],
+		"difficulty": NightPlan.difficulty,
 		"crawl_time": snappedf(_player.crawl_time, 0.01),
 		"swim_time": snappedf(_player.swim_time, 0.01),
 		"tumbles": _player.tumbles,
@@ -425,6 +463,8 @@ func _check_hints(delta: float) -> void:
 	_slipping_for = _slipping_for + delta if h.slipping else 0.0
 	if _slipping_for > 0.5:
 		_hint_once("HOLE_HINT", 6.0, true)
+	if visitors.torch_near(h.pos, TORCH_HINT_REACH):
+		_hint_once("TORCH_HINT", 7.0, true)
 	if crabs.threat_to(h).x != INF:
 		_hint_once("CRAB_RUN_HINT", 4.0, true)
 	elif crabs.watching_near(h.pos, EYES_HINT_REACH):
@@ -437,11 +477,6 @@ func _check_hints(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	match phase:
-		Phase.TITLE:
-			var click: bool = event is InputEventMouseButton and event.pressed
-			if click or event.is_action_pressed(&"confirm") or event.is_action_pressed(&"crawl"):
-				get_viewport().set_input_as_handled()
-				_start()
 		Phase.PLAYING, Phase.OUTRO, Phase.OVERVIEW:
 			if event.is_action_pressed(&"pause"):
 				get_viewport().set_input_as_handled()
@@ -465,13 +500,36 @@ func _set_paused(on: bool) -> void:
 	hud.show_pause(on)
 
 
+## This night again from the start.
 func _restart() -> void:
+	_reload(true)
+
+
+## A new beach and clutch, with nothing protected.
+func _new_night() -> void:
+	NightPlan.new_beach()
+	_reload(true)
+
+
+## The remembered night's beach again, with these protections.
+func _protect_night(lights_off: bool, flat: bool, clean: bool, careful: bool) -> void:
+	NightPlan.protect(lights_off, flat, clean, careful)
+	_reload(true)
+
+
+func _to_title() -> void:
+	NightPlan.new_beach()
+	_reload(false)
+
+
+func _reload(skip: bool) -> void:
 	if _restarting:
 		return
 	_restarting = true
 	sound.stop_music(0.5)
 	await hud.fade_to(1.0, 0.5).finished
-	skip_title = true
+	skip_title = skip
+	reloaded = true
 	Engine.time_scale = 1.0
 	get_tree().paused = false
 	get_viewport().disable_3d = false

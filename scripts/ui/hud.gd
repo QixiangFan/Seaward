@@ -1,12 +1,21 @@
 class_name Hud
 extends CanvasLayer
-## Everything drawn over the 3D view: the title, hints, stamina, the instinct
-## dial, the clutch counter, the time left until sunrise, the card shown when a
+## Everything drawn over the 3D view: the title and its menu, settings, the
+## choice of protections for protector mode, hints, stamina, the instinct dial,
+## the clutch counter, the time left until sunrise, the card shown when a
 ## hatchling is lost, the pause menu, and the ending: the night's numbers, the
 ## deep sea, and four things anyone can do. Text uses translation keys from
 ## i18n/strings.csv.
 
+## Begin the night on the title screen.
+signal start_requested
+## Another night on the same beach with these protections.
+signal protect_requested(lights_off: bool, flat: bool, clean: bool, careful: bool)
+## A new night on a new beach.
+signal new_night_requested
+## This night again from the start (pause menu).
 signal restart_requested
+signal title_requested
 signal resume_requested
 signal continue_requested
 ## The ending has moved on to the deep sea; the beach is no longer seen.
@@ -37,6 +46,7 @@ const CAUSE_KEYS := {
 	Hatchling.Cause.TANGLED: "END_CAUSE_TANGLED",
 	Hatchling.Cause.SUN: "END_CAUSE_SUN",
 	Hatchling.Cause.FISH: "END_CAUSE_FISH",
+	Hatchling.Cause.TRAMPLED: "END_CAUSE_TRAMPLED",
 }
 ## The four things anyone can do: title, what to do.
 const ACTIONS := [
@@ -45,12 +55,29 @@ const ACTIONS := [
 	["ACTION_LITTER_TITLE", "ACTION_LITTER"],
 	["ACTION_HANDS_TITLE", "ACTION_HANDS"],
 ]
+## What each of them means on the beach in protector mode.
+const PROTECT_SUBS := ["PROTECT_LIGHTS", "PROTECT_HOLES", "PROTECT_LITTER", "PROTECT_HANDS"]
 const BOLD := preload("res://fonts/NotoSansSC-Bold.subset.otf")
 const EDGE_GLOW := preload("res://shaders/edge_glow.gdshader")
 
 var _ui_sound: AudioStreamPlayer
 var _title: VBoxContainer
-var _press: Label
+var _menu: VBoxContainer
+var _begin_button: Button
+var _title_protect_button: Button
+var _difficulty_buttons: Array[Button] = []
+var _settings: PanelContainer
+var _volume: HSlider
+var _volume_label: Label
+var _language_buttons: Array[Button] = []
+var _fullscreen: CheckButton
+var _protect: PanelContainer
+var _protect_boxes: Array[CheckBox] = []
+var _protect_start: Button
+## What to show again when the settings or protections panel closes.
+var _back_to: Control
+var _back_focus: Control
+var _end_compare: Label
 var _hint: PanelContainer
 var _hint_label: Label
 var _controls: Label
@@ -188,16 +215,43 @@ func _ready() -> void:
 
 	_title = VBoxContainer.new()
 	_title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_title.position.y = 150.0
+	_title.position.y = 126.0
 	_title.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_title.alignment = BoxContainer.ALIGNMENT_CENTER
 	_title.add_theme_constant_override("separation", 6)
 	root.add_child(_title)
-	_title.add_child(_label("Seaward", 88, TEXT, true))
+	var game_name := _label("Seaward", 88, TEXT, true)
+	game_name.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_title.add_child(game_name)
 	_title.add_child(_label("SUBTITLE", 26, DIM))
-	_title.add_child(_spacer(120.0))
-	_press = _label("PRESS_START", 18, DIM)
-	_title.add_child(_press)
+	_title.add_child(_spacer(44.0))
+	_menu = VBoxContainer.new()
+	_menu.alignment = BoxContainer.ALIGNMENT_CENTER
+	_menu.add_theme_constant_override("separation", 12)
+	_title.add_child(_menu)
+	_begin_button = _button("BEGIN", start_requested.emit)
+	_menu.add_child(_begin_button)
+	_title_protect_button = _button("PROTECT_BEACH", _open_protect.bind(null))
+	_menu.add_child(_title_protect_button)
+	_menu.add_child(_button("SETTINGS", _open_settings.bind(null)))
+	_menu.add_child(_spacer(10.0))
+	var difficulty_row := HBoxContainer.new()
+	difficulty_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	difficulty_row.add_theme_constant_override("separation", 8)
+	var difficulty_label := _label("DIFFICULTY", 16, DIM)
+	difficulty_label.custom_minimum_size.x = 64.0
+	difficulty_row.add_child(difficulty_label)
+	var difficulty_group := ButtonGroup.new()
+	for level in Difficulty.Level.size():
+		var choice := _button(Difficulty.NAMES[level], _choose_difficulty.bind(level))
+		choice.custom_minimum_size = Vector2(96.0, 40.0)
+		choice.toggle_mode = true
+		choice.button_group = difficulty_group
+		difficulty_row.add_child(choice)
+		_difficulty_buttons.append(choice)
+	_menu.add_child(difficulty_row)
+	var difficulty_note := _wrapped("DIFFICULTY_NOTE", 14, DIM, 480.0)
+	_menu.add_child(difficulty_note)
 
 	_counts = _label("", 16, DIM)
 	_counts.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -301,6 +355,8 @@ func _ready() -> void:
 	end_box.add_child(_end_clutch)
 	_end_lost = _wrapped("", 18, LAMPLIGHT, 640.0)
 	end_box.add_child(_end_lost)
+	_end_compare = _wrapped("", 18, MOONLIGHT, 640.0)
+	end_box.add_child(_end_compare)
 	_end_you = _label("", 17, DIM)
 	end_box.add_child(_end_you)
 	end_box.add_child(_spacer(6))
@@ -321,8 +377,12 @@ func _ready() -> void:
 	pause_box.add_child(_spacer(4))
 	_resume_button = _button("RESUME", resume_requested.emit)
 	pause_box.add_child(_resume_button)
+	pause_box.add_child(_button("SETTINGS", _open_settings.bind(_pause)))
 	pause_box.add_child(_button("RESTART", restart_requested.emit))
+	pause_box.add_child(_button("TITLE_SCREEN", title_requested.emit))
 	root.add_child(_pause)
+	_build_settings(root)
+	_build_protect(root)
 
 	_title.visible = false
 	_counts.visible = false
@@ -331,6 +391,8 @@ func _ready() -> void:
 	_card.visible = false
 	_end.visible = false
 	_pause.visible = false
+	_settings.visible = false
+	_protect.visible = false
 	_deep_box.visible = false
 	_actions.visible = false
 
@@ -385,15 +447,202 @@ func _build_actions(root: Control) -> void:
 		row.add_child(words)
 		box.add_child(row)
 	box.add_child(_spacer(8))
-	_actions_button = _button("PLAY_AGAIN", restart_requested.emit)
-	box.add_child(_actions_button)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 16)
+	_actions_button = _button("PROTECT_BEACH", _open_protect.bind(_actions))
+	buttons.add_child(_actions_button)
+	buttons.add_child(_button("PLAY_AGAIN", new_night_requested.emit))
+	box.add_child(buttons)
 	root.add_child(_actions)
+
+
+## Volume, language and full screen; opened from the title or the pause menu.
+func _build_settings(root: Control) -> void:
+	_settings = _centred_panel(36)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 18)
+	_settings.add_child(box)
+	box.add_child(_label("SETTINGS", 30, TEXT, true))
+
+	var volume_row := _setting_row(box, "VOLUME")
+	_volume = HSlider.new()
+	_volume.min_value = 0.0
+	_volume.max_value = 100.0
+	_volume.step = 5.0
+	_volume.custom_minimum_size = Vector2(240.0, 24.0)
+	_volume.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_volume.value_changed.connect(_on_volume)
+	volume_row.add_child(_volume)
+	_volume_label = _label("", 16, DIM)
+	_volume_label.custom_minimum_size.x = 52.0
+	_volume_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	volume_row.add_child(_volume_label)
+
+	var language_row := _setting_row(box, "LANGUAGE")
+	var language_group := ButtonGroup.new()
+	for code in Settings.LANGUAGES:
+		# Each language is named in itself, so it can be found in either.
+		var choice := _button("中文" if code == "zh_CN" else "English", _choose_language.bind(code))
+		choice.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		choice.custom_minimum_size = Vector2(118.0, 40.0)
+		choice.toggle_mode = true
+		choice.button_group = language_group
+		language_row.add_child(choice)
+		_language_buttons.append(choice)
+
+	var screen_row := _setting_row(box, "FULLSCREEN")
+	_fullscreen = CheckButton.new()
+	_fullscreen.toggled.connect(_on_fullscreen)
+	screen_row.add_child(_fullscreen)
+
+	box.add_child(_spacer(4))
+	box.add_child(_button("BACK", _close_panel))
+	root.add_child(_settings)
+
+
+func _setting_row(box: VBoxContainer, key: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var name_label := _label(key, 18, TEXT)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	name_label.custom_minimum_size.x = 120.0
+	row.add_child(name_label)
+	box.add_child(row)
+	return row
+
+
+## Protector mode: which of the four things people do on the next night.
+func _build_protect(root: Control) -> void:
+	_protect = _centred_panel(36)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	_protect.add_child(box)
+	box.add_child(_label("PROTECT_TITLE", 30, TEXT, true))
+	box.add_child(_wrapped("PROTECT_INTRO", 16, DIM, 560.0))
+	box.add_child(_spacer(2))
+	for k in ACTIONS.size():
+		var row := VBoxContainer.new()
+		row.add_theme_constant_override("separation", 0)
+		var check := CheckBox.new()
+		check.text = ACTIONS[k][0]
+		check.add_theme_font_override("font", BOLD)
+		check.add_theme_font_size_override("font_size", 19)
+		check.button_pressed = true
+		check.toggled.connect(func(_on: bool) -> void: _update_protect_start())
+		check.pressed.connect(_play.bind(CLICK, -14.0))
+		row.add_child(check)
+		var what := _wrapped(PROTECT_SUBS[k], 15, DIM, 520.0)
+		what.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var indent := MarginContainer.new()
+		indent.add_theme_constant_override("margin_left", 32)
+		indent.add_child(what)
+		row.add_child(indent)
+		box.add_child(row)
+		_protect_boxes.append(check)
+	box.add_child(_wrapped("PROTECT_NATURE", 15, MOONLIGHT, 560.0))
+	box.add_child(_spacer(4))
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 16)
+	_protect_start = _button("START_NIGHT", func() -> void:
+		protect_requested.emit(_protect_boxes[0].button_pressed, _protect_boxes[1].button_pressed,
+				_protect_boxes[2].button_pressed, _protect_boxes[3].button_pressed))
+	buttons.add_child(_protect_start)
+	buttons.add_child(_button("BACK", _close_panel))
+	box.add_child(buttons)
+	root.add_child(_protect)
+
+
+func _centred_panel(padding: int) -> PanelContainer:
+	var panel := _panel(padding)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	return panel
+
+
+## Opens the settings over [param back] (or the title menu), which comes back
+## when they close.
+func _open_settings(back: Control) -> void:
+	_volume.set_value_no_signal(Settings.volume * 100.0)
+	_volume_label.text = "%d%%" % roundi(Settings.volume * 100.0)
+	_language_buttons[Settings.LANGUAGES.find(Settings.current_language())].set_pressed_no_signal(true)
+	_fullscreen.set_pressed_no_signal(_is_fullscreen())
+	_open_panel(_settings, back, _volume)
+
+
+## For screenshots: opens the "settings" or "protect" panel over the title.
+func open_panel_named(panel_name: String) -> void:
+	if panel_name == "settings":
+		_open_settings(null)
+	elif panel_name == "protect":
+		_open_protect(null)
+
+
+func _open_protect(back: Control) -> void:
+	_update_protect_start()
+	_open_panel(_protect, back, _protect_start)
+
+
+func _open_panel(panel: Control, back: Control, focus: Control) -> void:
+	_back_to = back if back != null else _title
+	_back_focus = get_viewport().gui_get_focus_owner()
+	_back_to.visible = false
+	panel.visible = true
+	focus.grab_focus()
+
+
+func _close_panel() -> void:
+	_settings.visible = false
+	_protect.visible = false
+	if _back_to != null:
+		_back_to.visible = true
+		if is_instance_valid(_back_focus) and _back_focus.is_visible_in_tree():
+			_back_focus.grab_focus()
+
+
+func _update_protect_start() -> void:
+	_protect_start.disabled = _protect_boxes.all(func(c: CheckBox) -> bool: return not c.button_pressed)
+
+
+func _choose_difficulty(level: int) -> void:
+	Settings.difficulty = level
+	Settings.save()
+
+
+func _choose_language(code: String) -> void:
+	Settings.language = code
+	TranslationServer.set_locale(code)
+	Settings.save()
+
+
+func _on_volume(value: float) -> void:
+	Settings.volume = value / 100.0
+	_volume_label.text = "%d%%" % roundi(value)
+	Settings.apply_volume()
+	Settings.save()
+
+
+func _on_fullscreen(on: bool) -> void:
+	Settings.fullscreen = on
+	Settings.apply_fullscreen()
+	Settings.save()
+
+
+static func _is_fullscreen() -> bool:
+	var mode := DisplayServer.window_get_mode()
+	return mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"ui_cancel") and (_settings.visible or _protect.visible):
+		get_viewport().set_input_as_handled()
+		_close_panel()
 
 
 func _process(delta: float) -> void:
 	_clock += delta
-	if _title.visible:
-		_press.modulate.a = 0.55 + 0.45 * sin(_clock * 2.4)
 	if _hint_left > 0.0:
 		_hint_left -= delta
 		_hint.modulate.a = clampf(minf(_hint_left / 0.8, (_clock - _hint_shown_at) / 0.6), 0.0, 1.0)
@@ -401,6 +650,13 @@ func _process(delta: float) -> void:
 
 func show_title(on: bool) -> void:
 	_title.visible = on
+	if on:
+		_title_protect_button.visible = not Settings.first_night.is_empty()
+		_difficulty_buttons[Settings.difficulty].button_pressed = true
+		_begin_button.grab_focus()
+	else:
+		_settings.visible = false
+		_protect.visible = false
 
 
 func show_hint(key: String, seconds: float) -> void:
@@ -512,7 +768,10 @@ func hide_lost_card() -> void:
 
 
 ## [param lost_by] counts the hatchlings lost to each [enum Hatchling.Cause].
-func show_end(made_it: bool, total: int, reached: int, lost_by: Dictionary, still_out: int, played: int) -> void:
+## After a protected night, [param first_night] is the unprotected night on the
+## same beach (Settings.first_night), to compare with.
+func show_end(made_it: bool, total: int, reached: int, lost_by: Dictionary, still_out: int, played: int,
+		first_night := {}) -> void:
 	show_play_ui(false)
 	hide_hint()
 	_dawn_box.visible = false
@@ -528,6 +787,9 @@ func show_end(made_it: bool, total: int, reached: int, lost_by: Dictionary, stil
 		parts.append(tr("END_STILL_OUT") % still_out)
 	_end_lost.text = "　·　".join(parts)
 	_end_lost.visible = not parts.is_empty()
+	_end_compare.visible = not first_night.is_empty()
+	if _end_compare.visible:
+		_end_compare.text = tr("END_COMPARE") % [first_night.get("reached", 0), first_night.get("total", total), reached]
 	if played == 1 and made_it:
 		_end_you.text = "END_FIRST_TRY"
 	else:
@@ -607,6 +869,8 @@ func skip_to(page: String) -> void:
 
 func show_pause(on: bool) -> void:
 	_pause.visible = on
+	if not on:
+		_settings.visible = false
 	if on:
 		_resume_button.grab_focus()
 
@@ -683,4 +947,18 @@ func _make_theme() -> Theme:
 	theme.set_stylebox("hover", "Button", hover)
 	theme.set_stylebox("pressed", "Button", pressed)
 	theme.set_stylebox("focus", "Button", rounded(Color.TRANSPARENT, 10, Color(0.62, 0.88, 0.95, 0.7)))
+	for type in ["CheckBox", "CheckButton"]:
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+			theme.set_color(state, type, TEXT)
+		var plain := StyleBoxEmpty.new()
+		plain.set_content_margin_all(4)
+		for state in ["normal", "hover", "pressed", "hover_pressed"]:
+			theme.set_stylebox(state, type, plain)
+		theme.set_stylebox("focus", type, rounded(Color.TRANSPARENT, 8, Color(0.62, 0.88, 0.95, 0.7)))
+	var track := rounded(Color(1, 1, 1, 0.16), 3)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	theme.set_stylebox("slider", "HSlider", track)
+	theme.set_stylebox("grabber_area", "HSlider", rounded(Color(MOONLIGHT, 0.75), 3))
+	theme.set_stylebox("grabber_area_highlight", "HSlider", rounded(MOONLIGHT, 3))
 	return theme

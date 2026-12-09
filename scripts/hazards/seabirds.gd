@@ -54,6 +54,8 @@ class Bird:
 	var angle := 0.0
 	var timer := 0.0
 	var hunt_in := 6.0
+	## How long this dive takes: longer at a hatchling that is easier to save.
+	var dive_time := Seabirds.DIVE_TIME
 	var patrol_in := 0.0
 	var call_in := 3.0
 	var target: Hatchling
@@ -124,7 +126,7 @@ func build() -> void:
 func advance(delta: float, hatchlings: Array[Hatchling]) -> void:
 	if night == null or delta <= 0.0:
 		return
-	var since_dawn := night.time - Night.DAWN_START
+	var since_dawn := night.time - night.dawn_start()
 	for h: Hatchling in _spared.keys():
 		_spared[h] -= delta
 		if _spared[h] <= 0.0:
@@ -160,10 +162,11 @@ func advance(delta: float, hatchlings: Array[Hatchling]) -> void:
 						bird.timer = 0.0
 						sound.emit(&"gull", bird.pos)
 						bird.from = bird.pos
-						bird.strike = prey.pos + prey.velocity() * DIVE_TIME * LEAD
+						bird.dive_time = DIVE_TIME / prey.chase_factor
+						bird.strike = prey.pos + prey.velocity() * bird.dive_time * LEAD
 			Mode.DIVE:
 				bird.timer += delta
-				var t := minf(1.0, bird.timer / DIVE_TIME)
+				var t := minf(1.0, bird.timer / bird.dive_time)
 				var ground := Vector3(bird.strike.x, beach.height_at(bird.strike.x, bird.strike.y) + 0.06, bird.strike.y)
 				var p := bird.from.lerp(ground, smoothstep(0.0, 1.0, t))
 				p.y = lerpf(bird.from.y, ground.y, pow(t, 1.6))
@@ -348,7 +351,7 @@ func _update_nodes(delta: float) -> void:
 		if bird.mode == Mode.DIVE:
 			# The warning: the shadow races to where the gull will land and
 			# tightens as it comes down, in front of the hatchling it is after.
-			var t := clampf(bird.timer / DIVE_TIME, 0.0, 1.0)
+			var t := clampf(bird.timer / bird.dive_time, 0.0, 1.0)
 			at = at.lerp(bird.strike, smoothstep(0.0, 0.3, t))
 			ground = beach.height_at(at.x, at.y)
 			size = WINGSPAN * lerpf(1.8, 0.8, t)

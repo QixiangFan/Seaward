@@ -39,6 +39,8 @@ const SPLASHES: Array[AudioStream] = [
 const SCUTTLE := preload("res://audio/crab_scuttle.res")
 const SCRAPE := preload("res://audio/sand_scrape.res")
 const BUBBLES := preload("res://audio/bubbles.res")
+const FOOTSTEP := preload("res://audio/footstep.res")
+const SHUTTER := preload("res://audio/shutter.res")
 const CHIME_SEA := preload("res://audio/chime_sea.res")
 const LOST_TONE := preload("res://audio/lost_tone.res")
 ## Music: over the title and the first moments on the beach, and in the deep sea.
@@ -68,7 +70,7 @@ const SURF_MIX := Vector2(0.18, 0.55)
 ## Seconds for a bed to follow a change in the mix.
 const MIX_TIME := 0.8
 ## How many sounds can play at points in the world at once.
-const VOICES := 10
+const VOICES := 14
 ## The swash runs up the sand this long after a wave breaks (fraction of a cycle).
 const SWASH_DELAY := 0.05
 
@@ -98,7 +100,7 @@ func setup(p_sea: Sea, p_beach: Beach, p_night: Night, p_turtle: Turtle) -> void
 	night = p_night
 	turtle = p_turtle
 	_rng.randomize()
-	AudioServer.set_bus_volume_db(0, MASTER_VOLUME_DB)
+	Settings.apply_volume()
 	for bed: Array in [["crickets", CRICKETS], ["wind", WIND], ["traffic", TRAFFIC], ["surf", SURF_FAR]]:
 		var player := _player(bed[1], WORLD_BUS)
 		player.volume_db = -60.0
@@ -221,6 +223,10 @@ func _on_sound(kind: StringName, at: Vector3) -> void:
 			_play_at(_pick(SPLASHES), at, -10.0, _rng.randf_range(1.2, 1.5), 2.0, 40.0)
 		&"fish_strike":
 			_play_at(_pick(SPLASHES), at, -4.0, _rng.randf_range(0.9, 1.1), 3.0, 40.0)
+		&"step":
+			_play_at(FOOTSTEP, at, -6.0, _rng.randf_range(0.85, 1.15), 2.0, 30.0)
+		&"shutter":
+			_play_at(SHUTTER, at, -10.0, _rng.randf_range(0.95, 1.05), 2.0, 25.0)
 
 
 ## The player's hatchling reaches the water, or is rolled over by a wave.

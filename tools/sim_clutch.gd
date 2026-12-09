@@ -4,6 +4,9 @@ extends SceneTree
 ## tune the light-pollution numbers and the hazards.
 ##   godot --headless --path . -s tools/sim_clutch.gd -- [--seeds=5] [--size=100]
 ##       [--on-only] [--no-hazards] [--hotel=..] [--promenade=..] [--boardwalk=..]
+##       [--protect] [--night=<length scale>]
+## --protect plays the protector's night: holes filled, litter gone, careful
+## visitors, and the lights off (only).
 
 const DT := 1.0 / 15.0
 const LIMIT := 400.0
@@ -14,6 +17,9 @@ var _lights: ShoreLights
 var _crabs: GhostCrabs
 var _birds: Seabirds
 var _fish: PredatorFish
+var _visitors: Visitors
+var _protect := false
+var _night_scale := 1.0
 var _only_on := false
 var _hazards := true
 var _tumbles := 0
@@ -22,7 +28,14 @@ var _swim_time := 0.0
 
 
 func _initialize() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--protect":
+			_protect = true
+		elif arg.begins_with("--night="):
+			_night_scale = arg.trim_prefix("--night=").to_float()
 	_beach = Beach.new()
+	_beach.flat = _protect
+	_beach.clean = _protect
 	root.add_child(_beach)
 	_sea = Sea.new()
 	_sea.beach = _beach
@@ -39,6 +52,11 @@ func _initialize() -> void:
 	_fish = PredatorFish.new()
 	_fish.sea = _sea
 	root.add_child(_fish)
+	_visitors = Visitors.new()
+	_visitors.beach = _beach
+	_visitors.lights = _lights
+	_visitors.careful = _protect
+	root.add_child(_visitors)
 
 
 func _process(_delta: float) -> bool:
@@ -60,7 +78,8 @@ func _process(_delta: float) -> bool:
 		elif arg == "--no-hazards":
 			_hazards = false
 	_lights.build()
-	for lights_on in ([true] if _only_on else [true, false]):
+	var settings := [false] if _protect else [true] if _only_on else [true, false]
+	for lights_on: bool in settings:
 		_lights.lights_on = lights_on
 		var line := "lights %-3s |" % ("on" if lights_on else "off")
 		var total := 0
@@ -93,6 +112,7 @@ func run(size: int, seed_value: int) -> Dictionary:
 	clutch.lights = _lights
 	var night := Night.new()
 	night.lights = _lights
+	night.length_scale = _night_scale
 	root.add_child(night)
 	if _hazards:
 		clutch.night = night
@@ -103,6 +123,8 @@ func run(size: int, seed_value: int) -> Dictionary:
 		clutch.birds = _birds
 		_fish.build()
 		clutch.fish = _fish
+		_visitors.reset()
+		clutch.visitors = _visitors
 	root.add_child(clutch)
 	clutch.setup(size, seed_value, Beach.NESTS)
 	clutch.make_sibling(clutch.hatchlings[0])

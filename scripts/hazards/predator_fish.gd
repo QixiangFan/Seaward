@@ -55,6 +55,8 @@ class Fish:
 	var charge_left := 0.0
 	var goal := Vector2.ZERO
 	var speed := 0.0
+	## Lunge speed, set for the hatchling it lunges at.
+	var charge_speed := PredatorFish.CHARGE_SPEED
 	var beat := 0.0
 	## How far up out of the deep it is: 0 (out of sight) – 1.
 	var shown := 1.0
@@ -122,9 +124,9 @@ func advance(delta: float, hatchlings: Array[Hatchling]) -> void:
 					if f.timer <= 0.0:
 						_lunge(f)
 			Mode.CHARGE:
-				f.speed = CHARGE_SPEED
-				f.pos += f.forward() * CHARGE_SPEED * delta
-				f.charge_left -= CHARGE_SPEED * delta
+				f.speed = f.charge_speed
+				f.pos += f.forward() * f.charge_speed * delta
+				f.charge_left -= f.charge_speed * delta
 				var caught := _in_mouth(f, hatchlings)
 				if caught != null:
 					caught.take(Hatchling.Cause.FISH)
@@ -210,9 +212,10 @@ func _pick_goal(f: Fish) -> Vector2:
 ## Lunges in a straight line at where its prey will be when the fish gets there.
 func _lunge(f: Fish) -> void:
 	var h := f.target
+	f.charge_speed = CHARGE_SPEED * h.chase_factor
 	var aim := h.pos
 	for k in 2:
-		var eta := aim.distance_to(f.mouth()) / CHARGE_SPEED
+		var eta := aim.distance_to(f.mouth()) / f.charge_speed
 		aim = h.pos + h.velocity() * eta
 	var to := aim - f.mouth()
 	f.heading = Hatchling.heading_towards(to)

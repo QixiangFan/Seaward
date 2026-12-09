@@ -27,6 +27,23 @@ const BOARDWALK_LAMP_Z: Array[float] = [6.0, 1.5, -3.0]
 const BOARDWALK_POLE := 2.4
 
 const LAMP_COLOR := Color(1.0, 0.9, 0.72)
+## Torches and phone lights carried on the beach (see [Visitors]): brightness
+## in the middle of the beam, the cosines of the angles off its middle where it
+## starts to fade and where it ends, and how much light still spills elsewhere.
+const BEAM_POWER := 30.0
+const BEAM_INNER := 0.98   # cos 0.2 rad
+const BEAM_OUTER := 0.9    # cos 0.45 rad
+const BEAM_SPILL := 0.04
+
+
+## A torch someone on the beach is holding: where (x, z), how high, the way its
+## beam points across the sand (unit x, z), how strong it is, and whether it is on.
+class Beam:
+	var pos := Vector2.ZERO
+	var height := 1.0
+	var dir := Vector2(0.0, -1.0)
+	var power := 1.0
+	var on := false
 const WINDOW_SHADER := preload("res://shaders/windows.gdshader")
 const HALO_SHADER := preload("res://shaders/halo.gdshader")
 
@@ -45,6 +62,8 @@ const HALO_SHADER := preload("res://shaders/halo.gdshader")
 
 ## Multiplies the glow over the sea; it grows as the dawn comes (set by Night).
 var sea_boost := 1.0
+## Torches on the beach; they shine whether or not the lights on land are on.
+var beams: Array[Beam] = []
 
 var _sources: Array[Vector4] = []
 var _generated: Node3D
@@ -72,6 +91,15 @@ func sense(p: Vector2) -> Vector4:
 			var brightness := s.w / (d.length_squared() + s.z * s.z)
 			art += d.normalized() * brightness
 			art_sum += brightness
+	for b in beams:
+		if not b.on:
+			continue
+		var d := b.pos - p
+		# Brightest in the beam; a torch pointed elsewhere still spills a little.
+		var aim := smoothstep(BEAM_OUTER, BEAM_INNER, (-d).normalized().dot(b.dir))
+		var brightness := BEAM_POWER * b.power * lerpf(BEAM_SPILL, 1.0, aim) / (d.length_squared() + b.height * b.height)
+		art += d.normalized() * brightness
+		art_sum += brightness
 	var sea := SEA_GLOW * sea_boost
 	var total := art + SEA_DIR.normalized() * sea
 	var art_len := art.length()

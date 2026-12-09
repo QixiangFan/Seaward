@@ -1,6 +1,5 @@
 keys,en,zh_CN
 SUBTITLE,A hatchling's first night,一只小海龟的第一夜
-PRESS_START,Press Space or click to begin,按空格键或点击鼠标开始
 INTRO_HINT,The sand has cooled. Time to go: crawl toward the soft glow above the sea.,沙子凉下来了，该出发了。朝着海面上方的微光爬去。
 CONTROLS_HINT,W / ↑  crawl      A D / ← →  turn      Shift  sprint      Esc  pause,W / ↑  爬行　　A D / ← →  转向　　Shift  冲刺　　Esc  暂停
 CONTROLS_SWIM,W / ↑  swim      A D / ← →  turn      Shift  dive      Esc  pause,W / ↑  游泳　　A D / ← →  转向　　Shift  潜水　　Esc  暂停
@@ -71,3 +70,30 @@ PLAY_AGAIN,Play again,再玩一次
 PAUSED,Paused,已暂停
 RESUME,Resume,继续
 RESTART,Restart,重新开始
+BEGIN,Begin,开始
+PROTECT_BEACH,Protect this beach,保护这片沙滩
+SETTINGS,Settings,设置
+DIFFICULTY,Difficulty,难度
+DIFFICULTY_EASY,Easy,简单
+DIFFICULTY_NORMAL,Normal,普通
+DIFFICULTY_HARD,Hard,困难
+DIFFICULTY_NOTE,Difficulty only changes your own hatchling and how long the night lasts.,难度只改变你自己的小海龟和夜晚的长短。
+VOLUME,Volume,音量
+LANGUAGE,Language,语言
+FULLSCREEN,Full screen,全屏
+BACK,Back,返回
+TITLE_SCREEN,Title screen,回到标题
+PROTECT_TITLE,Protect this beach,保护这片沙滩
+PROTECT_INTRO,"The same beach and the same hatchlings, one more night. Choose what the people here do differently.",同一片沙滩，同一窝小海龟，再过一晚。选一选，这一次人们会怎么做。
+PROTECT_LIGHTS,"The hotel, the promenade and the boardwalk switch off or shade their lights.",酒店、海滨步道和木栈道关掉或遮住灯光。
+PROTECT_HOLES,"Holes are filled in, sand castles flattened, and no cars drive on the beach.",填平沙坑，推平沙堡，也不让车开上沙滩。
+PROTECT_LITTER,"No bottles, bags or fishing line are left on the sand.",沙滩上不留瓶子、塑料袋和渔线。
+PROTECT_HANDS,"Visitors watch from a distance, with their torches and phones off.",来看海龟的人远远地看，关掉手电筒和手机的灯。
+PROTECT_NATURE,"Ghost crabs, gulls and fish are still here: they are part of nature. What changes is what people do.",鬼蟹、海鸥和鱼都还在，它们是大自然的一部分。能改变的，是人的做法。
+START_NIGHT,Start the night,开始这一晚
+PROTECTED_HINT,"Tonight, people are looking after this beach. Crawl toward the soft glow above the sea.",今晚，人们在保护这片沙滩。朝着海面上方的微光爬去。
+TORCH_HINT,"People with torches! Their light pulls you toward them, and they can't see you underfoot. Keep heading for the sea.",有人拿着手电筒！灯光会把你引向他们，可他们看不见脚下的你。继续朝大海爬。
+LOST_TRAMPLED_TITLE,Stepped on in the dark,在黑暗中被踩到了
+FACT_TORCHES,"To a hatchling, a torch or a phone light is brighter than the sea, so it turns and crawls toward the people holding it, in among their feet, where it is hard to see in the dark. Florida's wildlife agency warns that any disturbance, even by people who came to watch, such as getting too close or taking flash photos, makes hatchlings more likely to get confused, go the wrong way and not reach the sea quickly.",对小海龟来说，手电筒和手机的光比大海还亮，它会掉头朝拿灯的人爬过去，爬到人的脚边，而在黑暗中，人很难看见它。美国佛罗里达州的野生动物保护部门提醒：任何打扰，哪怕只是来看海龟的人靠得太近、开闪光灯拍照，都会让小海龟更容易迷失方向、走错路，没法尽快到达大海。
+END_CAUSE_TRAMPLED,Torches and feet: %d,手电和脚步：%d
+END_COMPARE,"On the first night, with nothing protected, %d reached the sea (of %d). Tonight, %d did.",第一晚沙滩没有任何保护，到达大海的有 %d 只（共 %d 只）。今晚有 %d 只。

@@ -22,6 +22,8 @@ var lights: ShoreLights
 
 ## Seconds since the player's hatchling left the nest.
 var time := 0.0
+## Stretches (or shortens) the night: the difficulty sets it.
+var length_scale := 1.0
 
 var _base := {}
 
@@ -34,12 +36,12 @@ func advance(delta: float) -> void:
 
 ## How far the dawn has come: 0 until DAWN_START, 1 at sunrise.
 func dawn() -> float:
-	return clampf((time - DAWN_START) / (SUNRISE - DAWN_START), 0.0, 1.0)
+	return clampf((time - dawn_start()) / (sunrise() - dawn_start()), 0.0, 1.0)
 
 
 ## How much of the night has gone (1 at sunrise), for the countdown.
 func progress() -> float:
-	return clampf(time / SUNRISE, 0.0, 1.0)
+	return clampf(time / sunrise(), 0.0, 1.0)
 
 
 ## Multiplies the stamina a crawling hatchling spends.
@@ -48,11 +50,20 @@ func heat() -> float:
 
 
 func has_begun_dawn() -> bool:
-	return time >= DAWN_START
+	return time >= dawn_start()
 
 
 func has_risen() -> bool:
-	return time >= SUNRISE
+	return time >= sunrise()
+
+
+## When the sky begins to pale, and when the sun is up, tonight (s).
+func dawn_start() -> float:
+	return DAWN_START * length_scale
+
+
+func sunrise() -> float:
+	return SUNRISE * length_scale
 
 
 func _process(_delta: float) -> void:

@@ -101,6 +101,7 @@ class Autopilot:
 	var crabs: GhostCrabs
 	var birds: Seabirds
 	var fish: PredatorFish
+	var visitors: Visitors
 	var _spots: Array[Vector3] = []
 	var _wriggle := 1.0
 	var _wriggle_in := 0.0
@@ -110,12 +111,13 @@ class Autopilot:
 	var _pausing := false
 
 	func _init(h: Hatchling, p_beach: Beach, p_crabs: GhostCrabs = null, p_birds: Seabirds = null,
-			p_fish: PredatorFish = null) -> void:
+			p_fish: PredatorFish = null, p_visitors: Visitors = null) -> void:
 		hatchling = h
 		beach = p_beach
 		crabs = p_crabs
 		birds = p_birds
 		fish = p_fish
+		visitors = p_visitors
 		_spots = beach.danger_spots()
 
 	func update(delta: float) -> void:
@@ -133,6 +135,9 @@ class Autopilot:
 				h.steer = _wriggle
 			return
 		var wanted := Vector2(0.0, -1.0) + TurtleControllers.keep_clear(h.pos + h.forward_2d() * 0.3, _spots, 0.6)
+		# Give people on the beach a wide berth.
+		if visitors != null:
+			wanted += TurtleControllers.keep_clear(h.pos, visitors.people_spots(), 1.6)
 		# Never go round a danger onto the boardwalk or the dunes.
 		for side: float in [-1.0, 1.0]:
 			if Beach.is_lost_zone(h.pos + Vector2(side * 0.8, -0.3)):

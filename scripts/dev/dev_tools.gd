@@ -20,6 +20,11 @@ extends Node
 ##   --quit-after=<seconds>  quit after this many game seconds
 ##   --ending=<page>         jump to a page of the ending: numbers, deep or actions
 ##   --locale=<code>         show the game in this language (en, zh_CN)
+##   --difficulty=<level>    easy, normal or hard (scripted runs default to normal)
+##   --protect[=<list>]      a protected night: all, or some of lights,flat,clean,careful
+##   --first-night=<n>       pretend a first night was played on this --seed with n
+##                           reaching the sea (not saved; for protector-mode screens)
+##   --panel=<name>          open a title-screen panel: settings or protect
 
 const WARMUP_FRAMES := 30
 
@@ -55,6 +60,19 @@ func _ready() -> void:
 		_quit_after = value("quit-after").to_float()
 	if has("locale"):
 		TranslationServer.set_locale(value("locale"))
+	if has("difficulty"):
+		NightPlan.difficulty = maxi(0, ["easy", "normal", "hard"].find(value("difficulty")))
+	if has("first-night"):
+		Settings.load_once()
+		Settings.first_night = {"seed": value("seed", "3").to_int(), "difficulty": NightPlan.difficulty,
+				"total": Clutch.SIZE, "reached": value("first-night").to_int(), "lost_by": {}}
+	if has("protect"):
+		var what := value("protect").split(",", false)
+		var all := what.is_empty() or what.has("all")
+		NightPlan.lights_off = all or what.has("lights")
+		NightPlan.flat = all or what.has("flat")
+		NightPlan.clean = all or what.has("clean")
+		NightPlan.careful = all or what.has("careful")
 
 
 ## True for scripted runs, which must not pause when the window loses focus.

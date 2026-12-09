@@ -42,6 +42,11 @@ func _process(_delta: float) -> bool:
 	_test_single_runs(beach, sea)
 	_test_hazard_runs(beach, sea)
 	_test_clutch(beach, sea)
+	_test_protected_beach(sea)
+	_test_beams()
+	_test_visitors(beach, sea)
+	_test_difficulty(beach, sea)
+	_test_night_plan()
 
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
@@ -691,3 +696,149 @@ func _test_clutch(beach: Beach, sea: Sea) -> void:
 	dark.free()
 	lit.free()
 	_lights.lights_on = true
+
+
+## Protector mode's beach: holes filled, castles and ruts gone, no litter.
+func _test_protected_beach(sea: Sea) -> void:
+	var tidy := Beach.new()
+	tidy.flat = true
+	tidy.clean = true
+	root.add_child(tidy)
+	var pit: Array = Beach.PITS[0]
+	_check(tidy.pits().is_empty() and not tidy.in_hole(Vector2(pit[0], pit[1])), "on a flat beach the holes are filled in")
+	var x0 := 2.0
+	var rut := Vector2(x0, Beach.track_z(x0) + Beach.TRACK_GAUGE * 0.5)
+	# How far the rut's middle lies below the sand either side of it.
+	var dip := func(b: Beach) -> float:
+		return (b.height_at(rut.x, rut.y + 0.3) + b.height_at(rut.x, rut.y - 0.3)) * 0.5 - b.height_at(rut.x, rut.y)
+	_check(dip.call(_beach) > Beach.RUT_DEPTH * 0.6 and absf(dip.call(tidy)) < Beach.RUT_DEPTH * 0.15,
+			"on a flat beach there are no tyre ruts (%.3f m, %.3f m before)" % [dip.call(tidy), dip.call(_beach)])
+	var kinds := {}
+	for o in tidy.obstacles:
+		kinds[o.kind] = true
+	_check(not kinds.has("castle") and not kinds.has("line") and not kinds.has("net") and not kinds.has("bottle"),
+			"a tidy beach has no sand castles, litter or fishing line")
+	_check(kinds.has("rock") and kinds.has("log") and kinds.has("wrack"), "rocks, driftwood and seaweed stay")
+	var line: Array = Beach.TANGLES[0]
+	_check(tidy.tangle_at(Vector2(line[0], line[1])) == 0.0, "nothing tangles a hatchling on a clean beach")
+	tidy.free()
+
+
+## A torch or phone light pulls hatchlings it shines on, like the lights on land.
+func _test_beams() -> void:
+	var was_on := _lights.lights_on
+	_lights.lights_on = false
+	var beam := ShoreLights.Beam.new()
+	beam.pos = Vector2(4.0, -10.0)
+	beam.height = 1.1
+	beam.dir = Vector2(-1.0, 0.0)
+	beam.power = 1.0
+	beam.on = true
+	_lights.beams.append(beam)
+	var lit := _lights.sense(Vector2(1.0, -10.0))  # 3 m along the beam
+	_check(lit.z > 0.6 and lit.x > 0.5, "a torch shining on a hatchling pulls it towards the torch (%.2f)" % lit.z)
+	var behind := _lights.sense(Vector2(7.0, -10.0))  # 3 m behind it
+	_check(behind.z < 0.25, "a torch pointed away hardly draws a hatchling behind it (%.2f)" % behind.z)
+	beam.on = false
+	_check(_lights.sense(Vector2(1.0, -10.0)).z == 0.0, "a torch switched off draws nothing")
+	_lights.beams.erase(beam)
+	_lights.lights_on = was_on
+
+
+## Visitors: people walking down in the dark step on hatchlings in their way;
+## careful ones stay off the hatchlings' way with their lights off.
+func _test_visitors(beach: Beach, sea: Sea) -> void:
+	_lights.lights_on = false
+	var results := {}
+	for careful: bool in [false, true]:
+		var visitors := Visitors.new()
+		visitors.beach = beach
+		visitors.lights = _lights
+		visitors.careful = careful
+		root.add_child(visitors)
+		# Resting hatchlings in a line where the first pair's left-hand person
+		# puts their feet down (their left foot, beside their walking line).
+		var data: Dictionary = Visitors.GROUPS[0]
+		var route: Array = data["careful_come" if careful else "come"]
+		var a: Vector2 = route[0]
+		var b: Vector2 = route[1]
+		var heading := Hatchling.heading_towards(b - a)
+		var right := Vector2(cos(heading), -sin(heading))
+		var resting: Array[Hatchling] = []
+		for k in 40:
+			var p := a + (b - a).normalized() * (3.0 + k * 0.1) - right * (Visitors.SIDE_GAP + Visitors.FOOT_GAP)
+			var h := _fresh(beach, sea, p, heading)
+			resting.append(h)
+		var dt := 1.0 / 30.0
+		var torch := false
+		var t := 0.0
+		while t < (data["at"] as float) + 15.0:
+			visitors.advance(dt, resting)
+			torch = torch or visitors.torch_near(a.lerp(b, 0.4), 3.0)
+			t += dt
+		var trampled := resting.filter(func(h: Hatchling) -> bool: return h.cause == Hatchling.Cause.TRAMPLED)
+		var beams_on := _lights.beams.any(func(x: ShoreLights.Beam) -> bool: return x.on)
+		results[careful] = [trampled.size(), torch, beams_on, visitors.people_spots().size()]
+		_lights.beams.clear()
+		visitors.free()
+	_check(results[false][0] >= 3, "someone walking in the dark steps on hatchlings in their way (%d of 40)" % results[false][0])
+	_check(results[false][1] and results[false][2], "they walk with their torches on")
+	_check(results[false][3] == 2, "the pair is on the beach")
+	_check(results[true][0] == 0, "careful visitors step on none")
+	_check(not results[true][1] and not results[true][2], "careful visitors keep their lights off")
+	# A hatchling trampled stays a moment, then is gone.
+	var visitors := Visitors.new()
+	visitors.beach = beach
+	visitors.lights = _lights
+	root.add_child(visitors)
+	var h := _fresh(beach, sea, Vector2(0.0, -10.0), 0.0)
+	h.take(Hatchling.Cause.TRAMPLED)
+	_check(h.cause == Hatchling.Cause.TRAMPLED and not h.is_crawling(), "a trampled hatchling is lost")
+	_lights.beams.clear()
+	visitors.free()
+	_lights.lights_on = true
+
+
+## Difficulty only changes the player's hatchling and the length of the night.
+func _test_difficulty(beach: Beach, sea: Sea) -> void:
+	_lights.lights_on = false
+	var left := {}
+	for level: int in [Difficulty.Level.EASY, Difficulty.Level.NORMAL, Difficulty.Level.HARD]:
+		var h := _fresh(beach, sea, Vector2(0.0, -6.0), 0.0)
+		Difficulty.apply_to(h, level)
+		h.light_bias = 0.0
+		_drive(h, 4.0, true, func(_x: Hatchling) -> bool: return false)
+		left[level] = h.stamina
+	_check(left[Difficulty.Level.EASY] > left[Difficulty.Level.NORMAL] and left[Difficulty.Level.NORMAL] > left[Difficulty.Level.HARD],
+			"sprinting tires an easy hatchling least and a hard one most (%.2f, %.2f, %.2f)" % [
+				left[Difficulty.Level.EASY], left[Difficulty.Level.NORMAL], left[Difficulty.Level.HARD]])
+	var normal := _fresh(beach, sea, Vector2(0.0, -6.0), 0.0)
+	Difficulty.apply_to(normal, Difficulty.Level.NORMAL)
+	_check(normal.stamina_cost == 1.0 and normal.light_bias == 1.0 and normal.chase_factor == 1.0,
+			"normal difficulty changes nothing")
+	var night := Night.new()
+	root.add_child(night)
+	night.length_scale = Difficulty.NIGHT[Difficulty.Level.EASY]
+	night.time = Night.SUNRISE + 1.0
+	_check(not night.has_risen(), "on easy the night lasts longer")
+	_check(Difficulty.NIGHT[Difficulty.Level.HARD] == 1.0, "on hard the night is as long as usual, so the siblings fare the same")
+	night.free()
+	_lights.lights_on = true
+
+
+## The protector's night replays the first night's beach and clutch.
+func _test_night_plan() -> void:
+	var saved := Settings.first_night
+	var saved_difficulty := Settings.difficulty
+	Settings.first_night = {"seed": 1234, "difficulty": Difficulty.Level.HARD, "total": 100, "reached": 12}
+	Settings.difficulty = Difficulty.Level.EASY
+	NightPlan.protect(true, false, true, false)
+	_check(NightPlan.seed_value == 1234 and NightPlan.difficulty == Difficulty.Level.HARD,
+			"protecting the beach replays the first night's clutch at its difficulty")
+	_check(NightPlan.is_protected() and NightPlan.lights_off and NightPlan.clean and not NightPlan.flat,
+			"only the chosen protections are in place")
+	NightPlan.new_beach()
+	_check(NightPlan.seed_value == -1 and not NightPlan.is_protected() and NightPlan.difficulty == Difficulty.Level.EASY,
+			"a new night is a new beach at the chosen difficulty, unprotected")
+	Settings.first_night = saved
+	Settings.difficulty = saved_difficulty

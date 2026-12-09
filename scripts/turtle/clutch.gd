@@ -37,6 +37,7 @@ const STRIDE := 20
 @export var crabs: GhostCrabs
 @export var birds: Seabirds
 @export var fish: PredatorFish
+@export var visitors: Visitors
 
 var hatchlings: Array[Hatchling] = []
 ## The hatchling the player controls; drawn by the player's own turtle node.
@@ -225,6 +226,8 @@ func advance(delta: float) -> void:
 		birds.advance(delta, hatchlings)
 	if fish != null:
 		fish.advance(delta, hatchlings)
+	if visitors != null:
+		visitors.advance(delta, hatchlings)
 	if night != null and night.has_risen() and not _sun_up:
 		_sun_up = true
 		_sunrise()

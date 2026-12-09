@@ -7,6 +7,8 @@ extends SceneTree
 ##   audio/chime_sea.res     the player's hatchling reaching the sea
 ##   audio/lost_tone.res     the player's hatchling being lost
 ##   audio/click.res         a button
+##   audio/footstep.res      a shoe on dry sand
+##   audio/shutter.res       a phone's camera
 ## They are made here from noise and sine waves, so there are no third-party
 ## files. The recorded sounds are cut by tools/prepare_sounds.py instead.
 ##
@@ -24,6 +26,8 @@ func _initialize() -> void:
 	_save(_chime([587.33, 739.99, 880.0, 1174.66], 0.16, 1.8, 0.6), "res://audio/chime_sea.res")
 	_save(_chime([440.0, 329.63], 0.32, 1.6, 0.0), "res://audio/lost_tone.res")
 	_save(_click(), "res://audio/click.res")
+	_save(_footstep(), "res://audio/footstep.res")
+	_save(_shutter(), "res://audio/shutter.res")
 	quit()
 
 
@@ -54,6 +58,48 @@ func _scrape() -> AudioStreamWAV:
 		floor_lp += a_floor * (lp - floor_lp)
 		var grain := 1.0 if rng.randf() < 0.3 else 0.4
 		samples[i] = (lp - floor_lp) * grain * minf(1.0, t / 0.012) * exp(-t / 0.05)
+	return _to_wav(samples, false)
+
+
+## A shoe pressing into dry sand: a soft thud, then the grains crunching.
+func _footstep() -> AudioStreamWAV:
+	var count := int(0.26 * RATE)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 33
+	var samples := PackedFloat32Array()
+	samples.resize(count)
+	var thud := 0.0
+	var crunch := 0.0
+	var crunch_floor := 0.0
+	for i in count:
+		var t := float(i) / RATE
+		var w := rng.randf() * 2.0 - 1.0
+		thud += _alpha(220.0) * (w - thud)
+		crunch += _alpha(3800.0) * (w - crunch)
+		crunch_floor += _alpha(700.0) * (crunch - crunch_floor)
+		var grain := 1.0 if rng.randf() < 0.25 else 0.35
+		var heel := thud * 6.0 * minf(1.0, t / 0.006) * exp(-t / 0.035)
+		var toe := (crunch - crunch_floor) * grain * smoothstep(0.02, 0.05, t) * exp(-maxf(0.0, t - 0.05) / 0.06)
+		samples[i] = heel + toe * 0.8
+	return _to_wav(samples, false)
+
+
+## A phone camera's shutter: two short ticks.
+func _shutter() -> AudioStreamWAV:
+	var count := int(0.14 * RATE)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var samples := PackedFloat32Array()
+	samples.resize(count)
+	var lp := 0.0
+	var floor_lp := 0.0
+	for i in count:
+		var t := float(i) / RATE
+		var w := rng.randf() * 2.0 - 1.0
+		lp += _alpha(7000.0) * (w - lp)
+		floor_lp += _alpha(2500.0) * (lp - floor_lp)
+		var tick := exp(-t / 0.004) + 0.7 * exp(-maxf(0.0, t - 0.07) / 0.005) * float(t >= 0.07)
+		samples[i] = (lp - floor_lp) * tick
 	return _to_wav(samples, false)
 
 

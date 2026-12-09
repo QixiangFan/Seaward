@@ -26,7 +26,7 @@ signal lost(cause: Cause)
 ## from then on.
 enum State { BURIED, EMERGING, CRAWLING, SWIMMING, IN_SEA, LOST, TAKEN, GONE }
 ## Why a hatchling did not reach the sea.
-enum Cause { NONE, LIGHTS, CRAB, BIRD, TRAPPED, TANGLED, SUN, FISH }
+enum Cause { NONE, LIGHTS, CRAB, BIRD, TRAPPED, TANGLED, SUN, FISH, TRAMPLED }
 
 const RADIUS := 0.028
 const CRAWL_SPEED := 0.22       # m/s on flat dry sand
@@ -109,6 +109,10 @@ var vigor := 1.0
 ## How steep a wall this hatchling can climb, relative to the player's.
 var strength := 1.0
 var light_bias := 1.0
+## Set by the difficulty for the player's hatchling: stamina spent (×) and how
+## fast predators go for it (×).
+var stamina_cost := 1.0
+var chase_factor := 1.0
 
 var throttle := 0.0
 var steer := 0.0  # +1 turns right
@@ -383,6 +387,8 @@ func _slope_factor(forward: Vector2, sprinting: bool) -> float:
 
 ## Spends (or, when negative, recovers) stamina and tires out at zero.
 func _use_stamina(amount: float) -> void:
+	if amount > 0.0:
+		amount *= stamina_cost
 	stamina = clampf(stamina - amount, 0.0, 1.0)
 	if not tired and stamina <= 0.0:
 		tired = true

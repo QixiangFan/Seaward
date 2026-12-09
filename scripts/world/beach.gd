@@ -114,6 +114,10 @@ const SAND_SHADER := preload("res://shaders/sand.gdshader")
 const GRASS_SHADER := preload("res://shaders/grass.gdshader")
 
 @export var noise_seed := 7
+## Protector mode: holes filled in, sand castles flattened and no tyre ruts
+## (flat); litter and fishing line taken away (clean). Read when built.
+@export var flat := false
+@export var clean := false
 
 var heightmap_texture: ImageTexture
 var sand_material: ShaderMaterial
@@ -165,6 +169,8 @@ class Obstacle:
 
 
 func _ready() -> void:
+	flat = flat or NightPlan.flat
+	clean = clean or NightPlan.clean
 	build()
 
 
@@ -346,13 +352,18 @@ func trace_height(x: float, z: float) -> float:
 	return _rut_height(x, z) + _pit_height(x, z) + _print_height(x, z)
 
 
+## The holes dug in the sand tonight (none once they are filled in).
+func pits() -> Array:
+	return [] if flat else PITS
+
+
 ## True inside a rut, a hole or a footprint deep enough to hold a hatchling.
 func in_hole(p: Vector2) -> bool:
 	return trace_height(p.x, p.y) < -0.025
 
 
 func _rut_height(x: float, z: float) -> float:
-	if x <= TRACK_X.x or x >= TRACK_X.y:
+	if flat or x <= TRACK_X.x or x >= TRACK_X.y:
 		return 0.0
 	var fade := smoothstep(TRACK_X.x, TRACK_X.x + 3.0, x) * (1.0 - smoothstep(TRACK_X.y - 3.0, TRACK_X.y, x))
 	var centre := track_z(x)
@@ -367,7 +378,7 @@ func _rut_height(x: float, z: float) -> float:
 
 func _pit_height(x: float, z: float) -> float:
 	var h := 0.0
-	for pit: Array in PITS:
+	for pit: Array in pits():
 		var r := Vector2(x - pit[0], z - pit[1]).length()
 		var radius: float = pit[2]
 		if r < radius + PIT_REACH:
@@ -457,13 +468,13 @@ func _compute_traces() -> void:
 func _cell_has_traces(x0: float, z0: float) -> bool:
 	var x1 := x0 + CELL
 	var z1 := z0 + CELL
-	if x1 > TRACK_X.x and x0 < TRACK_X.y:
+	if not flat and x1 > TRACK_X.x and x0 < TRACK_X.y:
 		var lo := minf(track_z(x0), track_z(x1))
 		var hi := maxf(track_z(x0), track_z(x1))
 		for side: float in [-0.5, 0.5]:
 			if z1 > lo + side * TRACK_GAUGE - RUT_REACH and z0 < hi + side * TRACK_GAUGE + RUT_REACH:
 				return true
-	for pit: Array in PITS:
+	for pit: Array in pits():
 		var centre := Vector2(pit[0], pit[1])
 		var nearest := Vector2(clampf(centre.x, x0, x1), clampf(centre.y, z0, z1))
 		if nearest.distance_to(centre) < (pit[2] as float) + PIT_REACH:
@@ -569,10 +580,10 @@ func _place_obstacles() -> void:
 	for rock_data: Array in ROCKS:
 		var p := Vector2(rock_data[0], rock_data[1])
 		_add_obstacle(Obstacle.new(p, p, rock_data[2]), "rock")
-	for castle: Array in CASTLES:
+	for castle: Array in ([] if flat else CASTLES):
 		var p := Vector2(castle[0], castle[1])
 		_add_obstacle(Obstacle.new(p, p, castle[2]), "castle")
-	for item: Array in LITTER:
+	for item: Array in ([] if clean else LITTER):
 		var p := Vector2(item[1], item[2])
 		var dir := Vector2.from_angle(deg_to_rad(item[3]))
 		var half := 0.0
@@ -603,7 +614,7 @@ func _place_obstacles() -> void:
 			o.blocks = false
 			o.tangle = 0.6
 		_add_obstacle(o, item[0])
-	for tangle_data: Array in TANGLES:
+	for tangle_data: Array in ([] if clean else TANGLES):
 		var p := Vector2(tangle_data[0], tangle_data[1])
 		var tangle := Obstacle.new(p, p, tangle_data[2])
 		tangle.blocks = false
@@ -701,7 +712,7 @@ func tangle_at(p: Vector2) -> float:
 ## line and crab burrows, as (x, z, radius).
 func danger_spots() -> Array[Vector3]:
 	var spots: Array[Vector3] = []
-	for pit: Array in PITS:
+	for pit: Array in pits():
 		spots.append(Vector3(pit[0], pit[1], (pit[2] as float) + 0.15))
 	for o in obstacles:
 		if o.tangle > 0.0:

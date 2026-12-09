@@ -99,7 +99,7 @@ func advance(delta: float, hatchlings: Array[Hatchling]) -> void:
 					crab.target = _nearest(hatchlings, crab.home, LEASH, crab.pos)
 				if crab.target == null:
 					crab.mode = Mode.RETURN
-				elif _run(crab, crab.target.pos, SPEED, delta) < GRAB + Hatchling.RADIUS:
+				elif _run(crab, crab.target.pos, SPEED * crab.target.chase_factor, delta) < GRAB + Hatchling.RADIUS:
 					crab.target.take(Hatchling.Cause.CRAB)
 					crab.mode = Mode.DRAG
 					sound.emit(&"crab_dig", _crab_at(crab))

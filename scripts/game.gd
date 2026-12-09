@@ -1,9 +1,9 @@
 extends Node3D
 ## Runs one night on the beach: the title shot, the clutch's crawl, losing a
-## hatchling and carrying on as a sibling, reaching the sea, the look back at the
-## rest of the clutch, and the end card. Owns the wiring between the world, the
-## night's clock, the predators, the clutch, the player's turtle, the camera and
-## the HUD.
+## hatchling and carrying on as a sibling, the swim out through the surf, the look
+## back at the rest of the clutch, and the ending. Owns the wiring between the
+## world, the night's clock, the predators, the clutch, the player's turtle, the
+## camera and the HUD.
 
 enum Phase { TITLE, PLAYING, LOSING, CARD, OUTRO, OVERVIEW, END }
 
@@ -27,9 +27,12 @@ const CARDS := {
 	Hatchling.Cause.TRAPPED: ["LOST_TRAPPED_TITLE", "FACT_HOLES"],
 	Hatchling.Cause.TANGLED: ["LOST_TANGLED_TITLE", "FACT_LITTER"],
 	Hatchling.Cause.SUN: ["LOST_SUN_TITLE", "FACT_SUN"],
+	Hatchling.Cause.FISH: ["LOST_FISH_TITLE", "FACT_FISH"],
 }
-## How far from a burrow the crab's eyes are worth pointing out (m).
+## How far from a burrow the crab's eyes are worth pointing out (m), and from
+## a fish.
 const EYES_HINT_REACH := 3.2
+const FISH_HINT_REACH := 2.5
 
 ## Set before reloading the scene so a restart skips the title.
 static var skip_title := false
@@ -57,13 +60,15 @@ var _slipping_for := 0.0
 @onready var night: Night = $Night
 @onready var crabs: GhostCrabs = $GhostCrabs
 @onready var birds: Seabirds = $Seabirds
+@onready var fish: PredatorFish = $PredatorFish
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for world_node: Node in [beach, sea, lights, night, crabs, birds, clutch, turtle, camera, surf, moon]:
+	for world_node: Node in [beach, sea, lights, night, crabs, birds, fish, clutch, turtle, camera, surf, moon]:
 		world_node.process_mode = Node.PROCESS_MODE_PAUSABLE
 	Engine.time_scale = 1.0
+	get_viewport().disable_3d = false
 	InputSetup.ensure_actions()
 	_aim_moon()
 	# The dawn recolours the environment and sky; work on a copy, because the
@@ -100,6 +105,7 @@ func _ready() -> void:
 	hud.restart_requested.connect(_restart)
 	hud.resume_requested.connect(_set_paused.bind(false))
 	hud.continue_requested.connect(_carry_on)
+	hud.deep_sea_started.connect(_on_deep_sea)
 	hud.visible = not DevTools.has("hide-ui")
 
 	if skip_title or DevTools.has("skip-title"):
@@ -107,6 +113,8 @@ func _ready() -> void:
 		_start()
 	else:
 		hud.show_title(true)
+	if DevTools.has("ending"):
+		_jump_to_ending.call_deferred(DevTools.value("ending"))
 
 
 func _aim_moon() -> void:
@@ -121,7 +129,7 @@ func _make_controller(h: Hatchling) -> RefCounted:
 	if DevTools.has("autopilot"):
 		if DevTools.value("autopilot") == "naive":
 			return TurtleControllers.Naive.new(h)
-		return TurtleControllers.Autopilot.new(h, beach, crabs, birds)
+		return TurtleControllers.Autopilot.new(h, beach, crabs, birds, fish)
 	return TurtleControllers.Player.new(h)
 
 
@@ -130,6 +138,8 @@ func _watch(h: Hatchling) -> void:
 	h.emerged.connect(_on_emerged)
 	h.tired_changed.connect(_on_tired_changed)
 	h.tangled_changed.connect(_on_tangled_changed)
+	h.entered_water.connect(_on_entered_water)
+	h.tumbled.connect(_on_tumbled)
 	h.reached_sea.connect(_on_reached_sea)
 	h.lost.connect(_on_lost)
 
@@ -138,6 +148,8 @@ func _unwatch(h: Hatchling) -> void:
 	h.emerged.disconnect(_on_emerged)
 	h.tired_changed.disconnect(_on_tired_changed)
 	h.tangled_changed.disconnect(_on_tangled_changed)
+	h.entered_water.disconnect(_on_entered_water)
+	h.tumbled.disconnect(_on_tumbled)
 	h.reached_sea.disconnect(_on_reached_sea)
 	h.lost.disconnect(_on_lost)
 
@@ -158,8 +170,19 @@ func _on_emerged() -> void:
 
 
 func _on_tired_changed(is_tired: bool) -> void:
-	if is_tired and _player.rests == 1 and _played == 1 and _player.tangle <= 0.0:
+	if is_tired and _player.rests == 1 and _played == 1 and _player.tangle <= 0.0 and _player.is_crawling():
 		hud.show_hint("TIRED", 4.0)
+
+
+func _on_entered_water() -> void:
+	DevTools.event("player in the water")
+	_hint_once("SURF_HINT", 8.0, true)
+
+
+func _on_tumbled() -> void:
+	DevTools.event("player rolled over by a wave")
+	if _player.tumbles >= 1:
+		_hint_once("TUMBLE_HINT", 6.0, true)
 
 
 func _on_tangled_changed(is_tangled: bool) -> void:
@@ -182,12 +205,12 @@ func _hint_once(key: String, seconds: float, urgent := false) -> void:
 
 
 func _on_reached_sea() -> void:
-	DevTools.event("player reached the sea")
+	DevTools.event("player reached the sea (%d tumbles, %.0f s in the surf)" % [_player.tumbles, _player.swim_time])
 	phase = Phase.OUTRO
 	_made_it = true
 	_outro_left = OUTRO_TIME
 	hud.show_play_ui(false)
-	hud.hide_hint()
+	hud.show_hint("FRENZY_HINT", OUTRO_TIME)
 	camera.outro()
 
 
@@ -196,12 +219,15 @@ func _on_lost(cause: Hatchling.Cause) -> void:
 	phase = Phase.LOSING
 	hud.show_play_ui(false)
 	hud.hide_hint()
-	if cause == Hatchling.Cause.CRAB or cause == Hatchling.Cause.BIRD:
+	if cause == Hatchling.Cause.CRAB or cause == Hatchling.Cause.BIRD or cause == Hatchling.Cause.FISH:
 		# Back off enough to see what happens: a gull carries its catch high.
-		if cause == Hatchling.Cause.BIRD:
-			camera.hold(1.6, 0.45)
-		else:
-			camera.hold(0.55, 0.2)
+		match cause:
+			Hatchling.Cause.BIRD:
+				camera.hold(1.6, 0.45)
+			Hatchling.Cause.FISH:
+				camera.hold(0.9, 0.35)
+			_:
+				camera.hold(0.55, 0.2)
 		await get_tree().create_timer(TAKEN_WATCH).timeout
 	await hud.fade_to(1.0, LOSE_FADE).finished
 	# Hold the night still while the card is read.
@@ -236,7 +262,7 @@ func _carry_on() -> void:
 	camera.cut()
 	hud.fade_to(0.0, 1.2)
 	phase = Phase.PLAYING
-	if next.is_crawling():
+	if next.can_move():
 		hud.show_play_ui(true)
 
 
@@ -271,6 +297,8 @@ func _finish() -> void:
 		"night_time": snappedf(night.time, 0.1),
 		"lights": lights.lights_on,
 		"crawl_time": snappedf(_player.crawl_time, 0.01),
+		"swim_time": snappedf(_player.swim_time, 0.01),
+		"tumbles": _player.tumbles,
 		"rests": _player.rests,
 		"end": [snappedf(_player.pos.x, 0.01), snappedf(_player.pos.y, 0.01)],
 		"wall_seconds": snappedf((Time.get_ticks_msec() - _started_at) / 1000.0, 0.01),
@@ -279,6 +307,25 @@ func _finish() -> void:
 
 static func _cause_name(cause: Hatchling.Cause) -> String:
 	return (Hatchling.Cause.keys()[cause] as String).to_lower()
+
+
+## The ending has moved on to the deep sea: the beach is out of sight, so hold
+## it still, stop drawing it and let the surf die away.
+func _on_deep_sea() -> void:
+	get_tree().paused = true
+	get_viewport().disable_3d = true
+	var tween := create_tween()
+	tween.tween_property(surf, "volume_db", -60.0, 1.5)
+	tween.tween_callback(surf.stop)
+
+
+## --ending=numbers|deep|actions: shows that page of the ending straight away.
+func _jump_to_ending(page: String) -> void:
+	# Wait until the hatchling is out and its first hints have gone.
+	await get_tree().create_timer(3.0).timeout
+	_finish()
+	if page == "deep" or page == "actions":
+		hud.skip_to(page)
 
 
 ## Average x of the siblings still crawling, nearest the sea counting most.
@@ -300,7 +347,7 @@ func _update_counts() -> void:
 
 func _physics_process(delta: float) -> void:
 	# Main is the parent of the clutch, so this runs before the hatchlings move.
-	if phase == Phase.PLAYING and not get_tree().paused and _player.is_crawling():
+	if phase == Phase.PLAYING and not get_tree().paused and _player.can_move():
 		_controller.update(delta)
 
 
@@ -313,6 +360,7 @@ func _process(delta: float) -> void:
 			var toward := Hatchling.heading_towards(_player.instinct)
 			var right_of_heading := wrapf(_player.heading - toward, -PI, PI)
 			hud.set_instinct(right_of_heading, _player.clarity, _player.artificial)
+			_show_threat()
 			_check_hints(delta)
 		Phase.OUTRO:
 			_outro_left -= delta
@@ -327,11 +375,35 @@ func _process(delta: float) -> void:
 		hud.set_dawn(night.progress(), night.dawn())
 
 
+## Glows at the screen edge on the side a fish is coming from, brighter once it
+## lunges, so one coming from off screen is not a surprise.
+func _show_threat() -> void:
+	var at := fish.threat_to(_player)
+	if at.x == INF:
+		hud.set_threat(0.0, 0.0)
+		return
+	var basis := camera.global_basis
+	var ahead := Vector2(-basis.z.x, -basis.z.z).normalized()
+	var right := Vector2(basis.x.x, basis.x.z).normalized()
+	var to := at - Vector2(camera.global_position.x, camera.global_position.z)
+	var angle := atan2(to.dot(right), to.dot(ahead))
+	var pulse := 0.8 + 0.2 * sin(Time.get_ticks_msec() * 0.012)
+	var strength := (1.0 if fish.is_charging(_player) else 0.6) * pulse
+	hud.set_threat(angle, strength * lerpf(0.5, 1.0, smoothstep(0.3, 0.8, absf(angle))))
+
+
 ## Points out each danger the first time the player meets it.
 func _check_hints(delta: float) -> void:
-	if not _player.is_crawling():
-		return
 	var h := _player
+	hud.set_swimming(h.is_swimming())
+	if h.is_swimming():
+		if fish.threat_to(h).x != INF:
+			_hint_once("FISH_RUN_HINT", 4.0, true)
+		elif fish.any_near(h.pos, FISH_HINT_REACH):
+			_hint_once("FISH_HINT", 7.0)
+		return
+	if not h.is_crawling():
+		return
 	# Crawling well away from the sea while the lights pull.
 	if h.effort > 0.5 and h.artificial > 0.42 and absf(wrapf(h.heading, -PI, PI)) > 1.0:
 		_hint_once("LIGHT_HINT", 7.0)
@@ -380,4 +452,5 @@ func _restart() -> void:
 	skip_title = true
 	Engine.time_scale = 1.0
 	get_tree().paused = false
+	get_viewport().disable_3d = false
 	get_tree().reload_current_scene()

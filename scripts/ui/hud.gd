@@ -2,26 +2,30 @@ class_name Hud
 extends CanvasLayer
 ## Everything drawn over the 3D view: the title, hints, stamina, the instinct
 ## dial, the clutch counter, the time left until sunrise, the card shown when a
-## hatchling is lost, the pause menu and the end panel. Text uses translation
-## keys from i18n/strings.csv.
+## hatchling is lost, the pause menu, and the ending: the night's numbers, the
+## deep sea, and four things anyone can do. Text uses translation keys from
+## i18n/strings.csv.
 
 signal restart_requested
 signal resume_requested
 signal continue_requested
+## The ending has moved on to the deep sea; the beach is no longer seen.
+signal deep_sea_started
 
 const TEXT := Color(0.93, 0.95, 1.0)
 const DIM := Color(0.78, 0.83, 0.94, 0.82)
 const PANEL := Color(0.02, 0.04, 0.09, 0.66)
 const STAMINA_OK := Color(0.62, 0.88, 0.78)
 const STAMINA_LOW := Color(0.98, 0.55, 0.42)
-## Instinct colours: the moonlit sea, and artificial light.
+## Instinct colours: the moonlit sea, and artificial light. A fish coming for
+## the player glows like the plankton it stirs up.
 const MOONLIGHT := Color(0.72, 0.84, 1.0)
 const LAMPLIGHT := Color(1.0, 0.62, 0.3)
+const FISH_GLOW := Color(0.35, 0.95, 0.85)
 ## The countdown bar fills from night blue to sunrise orange.
 const NIGHT_BLUE := Color(0.45, 0.55, 0.85)
 const SUNRISE := Color(1.0, 0.66, 0.38)
-## How each cause is listed on the end panel, and what anyone can do about the
-## ones people cause.
+## How each cause is listed on the end panel.
 const CAUSE_KEYS := {
 	Hatchling.Cause.LIGHTS: "END_CAUSE_LIGHTS",
 	Hatchling.Cause.CRAB: "END_CAUSE_CRAB",
@@ -29,12 +33,15 @@ const CAUSE_KEYS := {
 	Hatchling.Cause.TRAPPED: "END_CAUSE_TRAPPED",
 	Hatchling.Cause.TANGLED: "END_CAUSE_TANGLED",
 	Hatchling.Cause.SUN: "END_CAUSE_SUN",
+	Hatchling.Cause.FISH: "END_CAUSE_FISH",
 }
-const ACTION_KEYS := {
-	Hatchling.Cause.LIGHTS: "ACTION_LIGHTS",
-	Hatchling.Cause.TRAPPED: "ACTION_HOLES",
-	Hatchling.Cause.TANGLED: "ACTION_LITTER",
-}
+## The four things anyone can do: title, what to do.
+const ACTIONS := [
+	["ACTION_LIGHTS_TITLE", "ACTION_LIGHTS"],
+	["ACTION_HOLES_TITLE", "ACTION_HOLES"],
+	["ACTION_LITTER_TITLE", "ACTION_LITTER"],
+	["ACTION_HANDS_TITLE", "ACTION_HANDS"],
+]
 const BOLD := preload("res://fonts/NotoSansSC-Bold.subset.otf")
 const EDGE_GLOW := preload("res://shaders/edge_glow.gdshader")
 
@@ -52,6 +59,7 @@ var _dial: InstinctDial
 var _dawn_box: VBoxContainer
 var _dawn_bar: DawnBar
 var _edge: ColorRect
+var _threat: ColorRect
 var _fade: ColorRect
 var _card: PanelContainer
 var _card_title: Label
@@ -62,8 +70,14 @@ var _end_heading: Label
 var _end_clutch: Label
 var _end_lost: Label
 var _end_you: Label
-var _end_actions: VBoxContainer
 var _end_button: Button
+var _deep: DeepSea
+var _deep_box: VBoxContainer
+var _deep_lines: Array[Label] = []
+var _deep_button: Button
+var _actions: PanelContainer
+var _actions_button: Button
+var _reached := 0
 var _pause: PanelContainer
 var _resume_button: Button
 var _clock := 0.0
@@ -155,6 +169,15 @@ func _ready() -> void:
 	edge_material.shader = EDGE_GLOW
 	_edge.material = edge_material
 	root.add_child(_edge)
+	# The same glow, in the fish's colour, on the side a fish is coming from.
+	_threat = ColorRect.new()
+	_threat.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_threat.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var threat_material := ShaderMaterial.new()
+	threat_material.shader = EDGE_GLOW
+	threat_material.set_shader_parameter("color", FISH_GLOW)
+	_threat.material = threat_material
+	root.add_child(_threat)
 
 	_title = VBoxContainer.new()
 	_title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -229,6 +252,11 @@ func _ready() -> void:
 	_dial_box.add_child(_label("INSTINCT", 15, DIM))
 	root.add_child(_dial_box)
 
+	_deep = DeepSea.new()
+	root.add_child(_deep)
+	_build_deep_text(root)
+	_build_actions(root)
+
 	_fade = ColorRect.new()
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.color = Color(0.0, 0.0, 0.02)
@@ -270,12 +298,8 @@ func _ready() -> void:
 	end_box.add_child(_end_you)
 	end_box.add_child(_spacer(6))
 	end_box.add_child(_wrapped("FACT_ONE_IN_THOUSAND", 16, DIM, 600.0))
-	end_box.add_child(_label("ACTION_HEADING", 16, MOONLIGHT, true))
-	_end_actions = VBoxContainer.new()
-	_end_actions.add_theme_constant_override("separation", 4)
-	end_box.add_child(_end_actions)
 	end_box.add_child(_spacer(8))
-	_end_button = _button("PLAY_AGAIN", restart_requested.emit)
+	_end_button = _button("CONTINUE", _on_end_continue)
 	end_box.add_child(_end_button)
 	root.add_child(_end)
 
@@ -300,6 +324,63 @@ func _ready() -> void:
 	_card.visible = false
 	_end.visible = false
 	_pause.visible = false
+	_deep_box.visible = false
+	_actions.visible = false
+
+
+## The lines over the deep sea, and the button to go on.
+func _build_deep_text(root: Control) -> void:
+	# Low on the screen, over the dark water below the swimming hatchling.
+	_deep_box = VBoxContainer.new()
+	_deep_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_deep_box.position.y -= 56.0
+	_deep_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_deep_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_deep_box.add_theme_constant_override("separation", 18)
+	root.add_child(_deep_box)
+	_deep_lines.append(_wrapped("", 28, TEXT, 820.0))
+	_deep_lines.append(_wrapped("", 22, TEXT, 760.0))
+	_deep_lines.append(_wrapped("", 30, TEXT, 760.0))
+	_deep_lines[2].add_theme_font_override("font", BOLD)
+	for line in _deep_lines:
+		_deep_box.add_child(line)
+	_deep_box.add_child(_spacer(24))
+	_deep_button = _button("CONTINUE", _on_deep_continue)
+	_deep_box.add_child(_deep_button)
+
+
+## Four things anyone can do, numbered, and the way back to the beach.
+func _build_actions(root: Control) -> void:
+	_actions = _panel(40)
+	_actions.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_actions.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_actions.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 16)
+	_actions.add_child(box)
+	box.add_child(_label("ACTIONS_TITLE", 32, TEXT, true))
+	box.add_child(_spacer(2))
+	for k in ACTIONS.size():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 18)
+		var number := _label(str(k + 1), 34, MOONLIGHT, true)
+		number.custom_minimum_size.x = 34.0
+		number.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		row.add_child(number)
+		var words := VBoxContainer.new()
+		words.add_theme_constant_override("separation", 2)
+		var title := _label(ACTIONS[k][0], 20, TEXT, true)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		words.add_child(title)
+		var body := _wrapped(ACTIONS[k][1], 16, DIM, 560.0)
+		body.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		words.add_child(body)
+		row.add_child(words)
+		box.add_child(row)
+	box.add_child(_spacer(8))
+	_actions_button = _button("PLAY_AGAIN", restart_requested.emit)
+	box.add_child(_actions_button)
+	root.add_child(_actions)
 
 
 func _process(delta: float) -> void:
@@ -330,13 +411,20 @@ func is_hint_showing() -> bool:
 	return _hint_left > 0.8
 
 
+## Shows the swimming controls (or the crawling ones) at the bottom left.
+func set_swimming(on: bool) -> void:
+	_controls.text = "CONTROLS_SWIM" if on else "CONTROLS_HINT"
+
+
 func show_play_ui(on: bool) -> void:
 	_controls.visible = on
 	_stamina_box.visible = on
 	_dial_box.visible = on
 	_edge.visible = on
+	_threat.visible = on
 	if not on:
 		set_pull(0.0, 0.0)
+		set_threat(0.0, 0.0)
 
 
 func set_stamina(value: float, tired: bool) -> void:
@@ -379,6 +467,15 @@ func set_pull(angle: float, strength: float) -> void:
 	material.set_shader_parameter("aspect", _edge.size.x / maxf(_edge.size.y, 1.0))
 
 
+## Glows at the screen edge towards a fish coming for the player: [param angle]
+## is its direction from the view (radians, positive to the right, 0 ahead).
+func set_threat(angle: float, strength: float) -> void:
+	var material := _threat.material as ShaderMaterial
+	material.set_shader_parameter("dir", Vector2(sin(angle), -cos(angle)))
+	material.set_shader_parameter("strength", strength)
+	material.set_shader_parameter("aspect", _threat.size.x / maxf(_threat.size.y, 1.0))
+
+
 ## Fades the screen to [param alpha] black over [param seconds].
 func fade_to(alpha: float, seconds: float) -> Tween:
 	var tween := create_tween()
@@ -406,6 +503,7 @@ func show_end(made_it: bool, total: int, reached: int, lost_by: Dictionary, stil
 	show_play_ui(false)
 	hide_hint()
 	_dawn_box.visible = false
+	_reached = reached
 	_end_heading.text = "WON_TITLE" if made_it else "NIGHT_OVER"
 	_end_clutch.text = tr("END_CLUTCH") % [total, reached]
 	var causes: Array = lost_by.keys().filter(func(c: Hatchling.Cause) -> bool: return lost_by[c] > 0)
@@ -417,23 +515,81 @@ func show_end(made_it: bool, total: int, reached: int, lost_by: Dictionary, stil
 		parts.append(tr("END_STILL_OUT") % still_out)
 	_end_lost.text = "　·　".join(parts)
 	_end_lost.visible = not parts.is_empty()
-	# What anyone can do: about the human causes that cost hatchlings tonight,
-	# the biggest first; about the lights if nothing human did.
-	for child in _end_actions.get_children():
-		child.queue_free()
-	var actions := causes.filter(func(c: Hatchling.Cause) -> bool: return ACTION_KEYS.has(c))
-	if actions.is_empty():
-		actions = [Hatchling.Cause.LIGHTS]
-	for cause: Hatchling.Cause in actions:
-		_end_actions.add_child(_wrapped(ACTION_KEYS[cause], 16, MOONLIGHT, 600.0))
 	if played == 1 and made_it:
 		_end_you.text = "END_FIRST_TRY"
 	else:
 		_end_you.text = tr("END_YOU_WERE") % played
 	_end.visible = true
 	_end.modulate.a = 0.0
+	_end_button.disabled = false
 	create_tween().tween_property(_end, "modulate:a", 1.0, 1.2)
 	_end_button.grab_focus()
+
+
+## True once the ending has reached the deep sea or the page after it.
+func is_past_numbers() -> bool:
+	return _deep.visible
+
+
+## From the night's numbers to the deep sea: the hatchlings that made it swim
+## off, and what their future depends on.
+func _on_end_continue() -> void:
+	_end_button.disabled = true
+	await fade_to(1.0, 1.0).finished
+	_end.visible = false
+	_counts.visible = false
+	_dawn_box.visible = false
+	deep_sea_started.emit()
+	_deep.start()
+	if _reached > 0:
+		_deep_lines[0].text = tr("DEEP_REACHED") % _reached
+		_deep_lines[1].text = "DEEP_FUTURE"
+	else:
+		_deep_lines[0].text = "DEEP_NONE"
+		_deep_lines[1].text = "DEEP_NONE_FUTURE"
+	_deep_lines[2].text = "DEEP_IF_BEACH"
+	for line in _deep_lines:
+		line.modulate.a = 0.0
+	_deep_button.modulate.a = 0.0
+	_deep_button.disabled = true
+	_deep_box.modulate.a = 1.0
+	_deep_box.visible = true
+	fade_to(0.0, 2.0)
+	var tween := create_tween()
+	tween.tween_interval(1.6)
+	tween.tween_property(_deep_lines[0], "modulate:a", 1.0, 1.4)
+	tween.tween_interval(1.4)
+	tween.tween_property(_deep_lines[1], "modulate:a", 1.0, 1.8)
+	tween.tween_interval(1.6)
+	tween.tween_property(_deep_lines[2], "modulate:a", 1.0, 2.0)
+	tween.tween_interval(1.0)
+	tween.tween_property(_deep_button, "modulate:a", 1.0, 0.8)
+	tween.tween_callback(func() -> void:
+		_deep_button.disabled = false
+		_deep_button.grab_focus())
+
+
+## Over the deep sea, the four things anyone can do.
+func _on_deep_continue() -> void:
+	_deep_button.disabled = true
+	var tween := create_tween()
+	tween.tween_property(_deep_box, "modulate:a", 0.0, 0.6)
+	tween.tween_callback(func() -> void:
+		_deep_box.visible = false
+		_actions.visible = true
+		_actions.modulate.a = 0.0
+		_actions_button.grab_focus())
+	tween.tween_property(_actions, "modulate:a", 1.0, 1.0)
+
+
+## Jumps straight to a page of the ending (for screenshots): "deep" or "actions".
+func skip_to(page: String) -> void:
+	_end.visible = false
+	_on_end_continue()
+	if page == "actions":
+		await get_tree().create_timer(3.0).timeout
+		_deep_button.disabled = false
+		_on_deep_continue()
 
 
 func show_pause(on: bool) -> void:

@@ -18,6 +18,8 @@ extends Node
 ##   --report                print SEAWARD_EVENT lines and a SEAWARD_REPORT {json} line
 ##   --quit-on-finish        quit when a run ends
 ##   --quit-after=<seconds>  quit after this many game seconds
+##   --ending=<page>         jump to a page of the ending: numbers, deep or actions
+##   --locale=<code>         show the game in this language (en, zh_CN)
 
 const WARMUP_FRAMES := 30
 
@@ -51,6 +53,8 @@ func _ready() -> void:
 		_shot_times.sort()
 	if has("quit-after"):
 		_quit_after = value("quit-after").to_float()
+	if has("locale"):
+		TranslationServer.set_locale(value("locale"))
 
 
 ## True for scripted runs, which must not pause when the window loses focus.

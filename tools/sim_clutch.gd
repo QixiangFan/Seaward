@@ -13,8 +13,12 @@ var _sea: Sea
 var _lights: ShoreLights
 var _crabs: GhostCrabs
 var _birds: Seabirds
+var _fish: PredatorFish
 var _only_on := false
 var _hazards := true
+var _tumbles := 0
+var _swimmers := 0
+var _swim_time := 0.0
 
 
 func _initialize() -> void:
@@ -32,6 +36,9 @@ func _initialize() -> void:
 	_birds = Seabirds.new()
 	_birds.beach = _beach
 	root.add_child(_birds)
+	_fish = PredatorFish.new()
+	_fish.sea = _sea
+	root.add_child(_fish)
 
 
 func _process(_delta: float) -> bool:
@@ -69,6 +76,13 @@ func _process(_delta: float) -> bool:
 		for cause: String in causes:
 			breakdown += " %s %.1f%%" % [cause, 100.0 * causes[cause] / (seeds * size)]
 		print(breakdown)
+		var eaten: int = causes.get("fish", 0)
+		print("          surf: fish took %d of %d that swam out (%.1f%%), %.1f tumbles each, %.0f s in the surf" % [
+				eaten, total + eaten, 100.0 * eaten / maxf(1.0, total + eaten), _tumbles / maxf(1.0, _swimmers),
+				_swim_time / maxf(1.0, _swimmers)])
+		_tumbles = 0
+		_swimmers = 0
+		_swim_time = 0.0
 	return true
 
 
@@ -87,6 +101,8 @@ func run(size: int, seed_value: int) -> Dictionary:
 		_birds.night = night
 		_birds.build()
 		clutch.birds = _birds
+		_fish.build()
+		clutch.fish = _fish
 	root.add_child(clutch)
 	clutch.setup(size, seed_value, Beach.NESTS)
 	clutch.make_sibling(clutch.hatchlings[0])
@@ -103,6 +119,11 @@ func run(size: int, seed_value: int) -> Dictionary:
 			if h.state != Hatchling.State.BURIED and h.state != Hatchling.State.GONE:
 				steps += 1
 	var cost := float(Time.get_ticks_usec() - started) / maxf(steps, 1)
+	for h in clutch.hatchlings:
+		if h.swim_time > 0.0:
+			_swimmers += 1
+			_tumbles += h.tumbles
+			_swim_time += h.swim_time
 	var causes := {}
 	for cause: Hatchling.Cause in clutch.lost_by:
 		causes[(Hatchling.Cause.keys()[cause] as String).to_lower()] = clutch.lost_by[cause]

@@ -3,6 +3,7 @@ SUBTITLE,A hatchling's first night,一只小海龟的第一夜
 PRESS_START,Press Space or click to begin,按空格键或点击鼠标开始
 INTRO_HINT,The sand has cooled. Time to go: crawl toward the soft glow above the sea.,沙子凉下来了，该出发了。朝着海面上方的微光爬去。
 CONTROLS_HINT,W / ↑  crawl      A D / ← →  turn      Shift  sprint      Esc  pause,W / ↑  爬行　　A D / ← →  转向　　Shift  冲刺　　Esc  暂停
+CONTROLS_SWIM,W / ↑  swim      A D / ← →  turn      Shift  dive      Esc  pause,W / ↑  游泳　　A D / ← →  转向　　Shift  潜水　　Esc  暂停
 STAMINA,Stamina,体力
 TIRED,Too tired. Resting a moment…,太累了，歇一会儿……
 INSTINCT,Instinct,本能
@@ -13,7 +14,12 @@ CRAB_EYES_HINT,Eyes glinting by a hole in the sand: a ghost crab is watching. Ke
 CRAB_RUN_HINT,A crab is coming! Sprint away (Shift)!,鬼蟹冲过来了！按 Shift 快跑！
 DAWN_HINT,The sky is getting lighter. Hurry: soon the sand will be hot.,天快亮了。快一点：沙子很快就会变烫。
 BIRD_HINT,"Gulls have come with the dawn. Watch for a shadow: when one dives, swerve and sprint. Staying among your brothers and sisters helps.",天亮了，海鸥来了。留意地上的影子：海鸥俯冲时，赶紧转向冲刺。和兄弟姐妹待在一起更安全。
-CLUTCH_COUNTS,In the sea: %d    Didn't make it: %d    Still on the beach: %d,已入海：%d　　没能入海：%d　　还在沙滩上：%d
+SURF_HINT,"You're in the sea, but not safe yet: swim out past the breaking waves. When a wave is about to break on you, dive under it (Shift).",下海了，但还没安全：要游过碎浪区。浪快要在你头顶打下来时，按 Shift 潜到浪底下。
+TUMBLE_HINT,Rolled over and pushed back! Dive (Shift) just as the white crest comes down.,被浪卷翻、冲回来了！白色浪头砸下来的那一刻，按 Shift 潜下去。
+FISH_HINT,A glow in the water: a fish is hunting beyond the waves. Keep away from it.,水里有一道微光：碎浪外面有鱼在捕猎。离它远一点。
+FISH_RUN_HINT,The fish is coming for you! Turn hard and dive (Shift) at the last moment.,鱼朝你冲过来了！在最后一刻急转弯，同时按 Shift 潜水。
+FRENZY_HINT,"Past the waves! Now a hatchling swims almost without stopping for about a day, out to the open ocean.",游过碎浪区了！接下来，小海龟会几乎不停地游上大约一天，游向外海。
+CLUTCH_COUNTS,In the sea: %d    Didn't make it: %d    Still on their way: %d,已入海：%d　　没能入海：%d　　还在路上：%d
 SUNRISE,Sunrise,日出
 LOST_LIGHTS_TITLE,Drawn to the lights,被灯光引走了
 FACT_LIGHTS,"Hatchlings crawl toward the brightest part of the horizon. On a natural beach that is the sea, under the open sky. But lights on land can shine brighter, and hatchlings that follow them end up on roads and in car parks, where they die of exhaustion, dehydration or traffic.",小海龟天生会朝地平线上最亮的地方爬。在自然的海滩上，那里是开阔夜空下的大海。可岸上的灯光会更亮，跟着灯光走的小海龟会爬到马路和停车场上，最后因为力竭、脱水或车辆而死去。
@@ -27,6 +33,8 @@ LOST_TANGLED_TITLE,Tangled in litter,被垃圾缠住了
 FACT_LITTER,"Fishing line, nets and plastic left on the beach wrap around a hatchling's flippers. A tangled hatchling cannot crawl, and wears itself out trying to get free.",留在沙滩上的渔线、渔网和塑料垃圾会缠住小海龟的鳍肢。被缠住的小海龟爬不动，会在挣扎中耗尽力气。
 LOST_SUN_TITLE,The sun came up,太阳升起来了
 FACT_SUN,"Hatchlings leave the nest at night, when the sand is cool and predators find them harder to see. One still out on the open beach after sunrise overheats and dries out on the hot sand, and birds spot it easily.",小海龟在夜里出巢，因为那时沙子凉，天敌也不容易看见它们。太阳升起后还留在空旷沙滩上的小海龟，会在滚烫的沙子上过热、脱水，也很容易被鸟发现。
+LOST_FISH_TITLE,Caught by a fish,被鱼吃掉了
+FACT_FISH,"The sea is not safe either. Predatory fish hunt just beyond the breaking waves, where hatchlings come out of the surf. In one study on a coral reef in Australia, fish ate about a third of the hatchlings swimming across it.",大海里也不安全。捕食性的鱼就在碎浪外面，等着游出浪区的小海龟。澳大利亚一处珊瑚礁的研究发现，游过礁坪的小海龟里，大约三分之一被鱼吃掉了。
 CARRY_ON,Carry on as another hatchling,成为另一只小海龟，继续
 SEE_RESULTS,See how the night went,看看今晚的结果
 OVERVIEW_HINT,The other hatchlings are still on their way…   (Space: faster),其他小海龟还在路上……（空格键：加快）
@@ -39,14 +47,26 @@ END_CAUSE_BIRD,Gulls: %d,海鸥：%d
 END_CAUSE_TRAPPED,Holes and ruts: %d,坑洞车辙：%d
 END_CAUSE_TANGLED,Litter: %d,垃圾缠绕：%d
 END_CAUSE_SUN,Sunrise: %d,日出暴晒：%d
-END_STILL_OUT,Still on the beach: %d,还在沙滩上：%d 只
+END_CAUSE_FISH,Fish: %d,鱼：%d
+END_STILL_OUT,Still on their way: %d,还在路上：%d 只
 END_YOU_WERE,Tonight you were %d different hatchlings.,这一夜，你先后当过 %d 只小海龟。
 END_FIRST_TRY,Your very first hatchling made it.,你的第一只小海龟就到达了大海。
 FACT_ONE_IN_THOUSAND,Even in the sea the odds are long: only about one hatchling in a thousand grows up.,即使到了海里，前路也很艰难：大约一千只小海龟里，只有一只能长大。
-ACTION_HEADING,What you can do,你可以做的
+CONTINUE,Continue,继续
+DEEP_REACHED,"Tonight, %d of them swam out to sea.",今晚，有 %d 只小海龟游向了大海。
+DEEP_FUTURE,"If one of the females among them grows up, in about thirty years she will come back to this beach to lay her eggs —",如果其中有一只雌龟能长大，大约三十年后，她会回到这片沙滩产卵——
+DEEP_NONE,"Tonight, not one of them reached the sea.",今晚，没有一只小海龟到达大海。
+DEEP_NONE_FUTURE,"Next season, turtles will come back to nest on this beach again —",下一个产卵季，还会有海龟回到这片沙滩产卵——
+DEEP_IF_BEACH,if the beach is still here.,如果这片沙滩还在。
+ACTIONS_TITLE,Four things anyone can do,人人都能做的 4 件事
+ACTION_LIGHTS_TITLE,Turn off the lights,关掉海边的灯
 ACTION_LIGHTS,"During nesting season, switch off or shield lights that shine onto the beach.",在海龟筑巢的季节，关掉或遮住照向海滩的灯。
+ACTION_HOLES_TITLE,Leave the beach flat,填平沙坑
 ACTION_HOLES,"Before you leave the beach, fill in holes and flatten sand castles.",离开海滩前，填平挖过的坑，推平沙堡。
+ACTION_LITTER_TITLE,Take your litter home,带走垃圾
 ACTION_LITTER,Take your rubbish and fishing line home with you.,把垃圾和渔线带走。
+ACTION_HANDS_TITLE,"Don't touch, don't shine",不碰、不照
+ACTION_HANDS,"If you see hatchlings, watch from a distance. Don't pick them up or carry them to the sea, and never shine a torch or use a flash on them.",看到小海龟，请远远地看。不要拿起它们，也不要帮它们下海；不要用手电筒照它们，也不要开闪光灯拍照。
 PLAY_AGAIN,Play again,再玩一次
 PAUSED,Paused,已暂停
 RESUME,Resume,继续

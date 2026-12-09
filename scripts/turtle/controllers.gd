@@ -45,17 +45,62 @@ static func keep_clear(p: Vector2, spots: Array[Vector3], reach: float) -> Vecto
 	return push
 
 
+## The way a swimmer breaks away from a fish lunging from [param mouth] along
+## [param dir] for [param left] metres more. The fish aims where the swimmer is
+## going, so it must turn: of the ways it could, the one that keeps it furthest
+## from the fish's mouth, played out with the time it takes to turn.
+static func break_away(h: Hatchling, mouth: Vector2, dir: Vector2, left: float) -> Vector2:
+	const DT := 1.0 / 30.0
+	var speed := Hatchling.SWIM_SPEED * Hatchling.DIVE_FACTOR
+	var best := h.forward_2d()
+	var best_gap := -1.0
+	for k in 16:
+		var way := h.forward_2d().rotated(TAU * k / 16.0)
+		var want := Hatchling.heading_towards(way)
+		var p := h.pos
+		var heading := h.heading
+		var v := h.velocity().length()
+		var m := mouth
+		var gap := p.distance_to(m)
+		var run := 0.0
+		while run < left:
+			heading += clampf(wrapf(want - heading, -PI, PI), -Hatchling.TURN_RATE * DT, Hatchling.TURN_RATE * DT)
+			v = lerpf(v, speed, 1.0 - exp(-4.0 * DT))
+			p += Vector2(-sin(heading), -cos(heading)) * v * DT
+			m += dir * PredatorFish.CHARGE_SPEED * DT
+			run += PredatorFish.CHARGE_SPEED * DT
+			gap = minf(gap, p.distance_to(m))
+		if gap > best_gap:
+			best_gap = gap
+			best = way
+	return best
+
+
+## True while a breaking wave is about to come down on [param h], or is coming
+## down: the moment to dive. [param early] is how much sooner (in wave phase) it
+## starts to dive.
+static func wave_coming(h: Hatchling, early: float) -> bool:
+	var p := h.sea.phase()
+	return p > Sea.HIT_START - early and p < Sea.HIT_END and Sea.hit_strength(h.pos.x, h.pos.y) > 0.0
+
+
 ## Knows where the sea is and heads straight for it, round driftwood, rocks,
 ## holes, fishing line and crab burrows, sprinting while it has breath to spare:
-## up the walls of ruts, away from a crab, and out from under a diving gull.
+## up the walls of ruts, away from a crab, and out from under a diving gull. In
+## the surf it dives under each breaking wave and out of each fish's charge.
 ## Used by automated checks.
 class Autopilot:
 	extends RefCounted
+
+	## How close a lunging fish may be for the swimmer to break away (m): any
+	## time once the lunge has begun.
+	const BREAK_AT := 1.6
 
 	var hatchling: Hatchling
 	var beach: Beach
 	var crabs: GhostCrabs
 	var birds: Seabirds
+	var fish: PredatorFish
 	var _spots: Array[Vector3] = []
 	var _wriggle := 1.0
 	var _wriggle_in := 0.0
@@ -64,15 +109,20 @@ class Autopilot:
 	var _dodge_dir := Vector2.ZERO
 	var _pausing := false
 
-	func _init(h: Hatchling, p_beach: Beach, p_crabs: GhostCrabs = null, p_birds: Seabirds = null) -> void:
+	func _init(h: Hatchling, p_beach: Beach, p_crabs: GhostCrabs = null, p_birds: Seabirds = null,
+			p_fish: PredatorFish = null) -> void:
 		hatchling = h
 		beach = p_beach
 		crabs = p_crabs
 		birds = p_birds
+		fish = p_fish
 		_spots = beach.danger_spots()
 
 	func update(delta: float) -> void:
 		var h := hatchling
+		if h.is_swimming():
+			_swim(delta)
+			return
 		if h.tangle > 0.0:
 			# Wriggle free: one way, then the other.
 			_wriggle_in -= delta
@@ -123,6 +173,30 @@ class Autopilot:
 		h.throttle = 0.0 if _pausing and not attacked else 1.0
 		h.sprint = sprint
 
+	## Straight out through the surf, round the fish; dives under each breaking
+	## wave, and under the rush of water behind it while it has breath to spare.
+	func _swim(delta: float) -> void:
+		var h := hatchling
+		var wanted := Vector2(0.0, -1.0)
+		var dive := TurtleControllers.wave_coming(h, 0.02)
+		var p := h.sea.phase()
+		if p >= Sea.BREAK_PHASE and p < Sea.RUNUP_END and h.stamina > 0.8 \
+				and h.pos.y > Sea.break_line(h.pos.x):
+			dive = true
+		if fish != null:
+			wanted += TurtleControllers.keep_clear(h.pos + h.forward_2d() * 0.4, fish.spots(), 1.2)
+			var lunge := fish.lunge_at(h)
+			_dodge -= delta
+			if not lunge.is_empty() and h.pos.distance_to(lunge[0]) < BREAK_AT and _dodge <= 0.0:
+				_dodge = 0.9
+				_dodge_dir = TurtleControllers.break_away(h, lunge[0], lunge[1], lunge[2].x)
+			if _dodge > 0.0:
+				wanted = _dodge_dir
+				dive = true
+		TurtleControllers.steer_towards(h, beach, wanted)
+		h.throttle = 1.0
+		h.sprint = dive and h.stamina > 0.02
+
 
 ## Holds "crawl" and never steers: shows where instinct alone takes a hatchling.
 class Naive:
@@ -157,22 +231,38 @@ class Sibling:
 
 	var hatchling: Hatchling
 	var beach: Beach
+	var fish: PredatorFish
 	var _rng := RandomNumberGenerator.new()
 	var _wander := 0.0
 	var _slipped := 0.0
 	var _scramble := 0.0
 	var _wriggle := 1.0
 	var _wriggle_in := 0.0
+	## In the surf: how often it dives at the right moment, how often it breaks
+	## away from a charging fish in time, and this wave's and this charge's luck.
+	var _dive_skill := 0.0
+	var _fish_sense := 0.0
+	var _wave := -1
+	var _dives := false
+	var _escape := 0.0
+	var _escape_dir := Vector2.ZERO
+	var _noticed := -1
 
-	func _init(h: Hatchling, p_beach: Beach, seed_value: int) -> void:
+	func _init(h: Hatchling, p_beach: Beach, seed_value: int, p_fish: PredatorFish = null) -> void:
 		hatchling = h
 		beach = p_beach
+		fish = p_fish
 		_rng.seed = seed_value
 		_wander = _rng.randf_range(-0.6, 0.6)
 		h.wriggle_power = 0.16 * _rng.randf_range(0.35, 0.8)
+		_dive_skill = _rng.randf_range(0.4, 0.9)
+		_fish_sense = _rng.randf_range(0.0, 0.8)
 
 	func update(delta: float) -> void:
 		var h := hatchling
+		if h.is_swimming():
+			_swim(delta)
+			return
 		if h.tangle > 0.0:
 			h.throttle = 0.0
 			h.steer = 0.0
@@ -195,3 +285,31 @@ class Sibling:
 		_scramble -= delta
 		h.throttle = 1.0
 		h.sprint = _scramble > 0.0
+
+	## Swims into the waves. Some waves it dives under in time, some not; a
+	## charging fish it sometimes sees coming and breaks away from.
+	func _swim(delta: float) -> void:
+		var h := hatchling
+		var wave := h.sea.wave_index()
+		if wave != _wave:
+			_wave = wave
+			_dives = _rng.randf() < _dive_skill
+		_wander = clampf(_wander * exp(-0.4 * delta) + _rng.randfn(0.0, 1.0) * WANDER * sqrt(delta),
+				-WANDER_LIMIT, WANDER_LIMIT)
+		var wanted := Vector2(0.0, -1.0).rotated(_wander * 0.4)
+		_escape -= delta
+		if fish != null:
+			if not fish.is_charging(h):
+				_noticed = -1
+			elif _noticed < 0:
+				# Whether it sees this lunge coming is decided once per lunge; if
+				# it does, it turns hard one way or the other.
+				_noticed = 1 if _rng.randf() < _fish_sense else 0
+				if _noticed == 1:
+					_escape = 0.9
+					_escape_dir = h.forward_2d().rotated(PI * 0.5 * (1.0 if _rng.randf() < 0.5 else -1.0))
+		if _escape > 0.0:
+			wanted = _escape_dir
+		TurtleControllers.steer_towards(h, beach, wanted)
+		h.throttle = 1.0
+		h.sprint = _escape > 0.0 or (_dives and TurtleControllers.wave_coming(h, 0.03))

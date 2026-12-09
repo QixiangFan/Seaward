@@ -29,6 +29,7 @@ func _process(_delta: float) -> bool:
 	_test_terrain(beach)
 	_test_heightmap(beach)
 	_test_swash()
+	_test_surface(sea)
 	_test_obstacles(beach)
 	_test_lights()
 	_test_traces(beach, sea)
@@ -36,6 +37,8 @@ func _process(_delta: float) -> bool:
 	_test_crabs(beach, sea)
 	_test_birds(beach, sea)
 	_test_sunrise(beach, sea)
+	_test_surf(beach, sea)
+	_test_fish(beach, sea)
 	_test_single_runs(beach, sea)
 	_test_hazard_runs(beach, sea)
 	_test_clutch(beach, sea)
@@ -128,6 +131,27 @@ func _test_swash() -> void:
 	_check(in_range, "the swash stays between 0 and 1")
 	_check(Sea.swash(0.0) == 0.0 and Sea.swash(0.999) == 0.0, "each wave cycle starts and ends with calm water")
 	_check(is_equal_approx(Sea.swash(Sea.RUNUP_END), 1.0), "the swash peaks at the end of the run-up")
+
+
+## Sets the sea's clock to [param p] of the way through a wave cycle.
+func _set_phase(sea: Sea, p: float) -> void:
+	sea.time = Sea.PERIOD * (10.0 + p)
+
+
+func _test_surface(sea: Sea) -> void:
+	_set_phase(sea, Sea.BREAK_PHASE - 0.001)
+	var x := 2.0
+	var line := Sea.break_line(x)
+	var crest := sea.surface_at(x, line) - sea.level()
+	_check(crest > 0.35, "the swell stands high at the break line just before it breaks (%.2f m)" % crest)
+	_check(absf(sea.surface_at(x, Sea.SHORE_Z) - sea.level()) < 0.03, "the swell has died away by the shore")
+	_check(Sea.safe_line(x) < line - 2.0, "clear of the surf is well past the break line")
+	_set_phase(sea, Sea.BREAK_PHASE + 0.05)
+	_check(sea.flow_at(x, line + 3.0) > 0.3, "the broken wave rushes towards the beach")
+	_check(sea.flow_at(x, line - 3.0) == 0.0, "past the break line the water does not rush in")
+	_set_phase(sea, 0.7)
+	_check(sea.flow_at(x, line + 3.0) < -0.2, "the backwash runs out to sea")
+	_check(sea.surface_normal(x, -38.0).y > 0.9, "the water surface faces up")
 
 
 func _test_obstacles(beach: Beach) -> void:
@@ -372,6 +396,7 @@ func _test_sunrise(beach: Beach, sea: Sea) -> void:
 	clutch.hatchlings[1].tangle = 5.0
 	clutch.hatchlings[2].tired = true
 	clutch.hatchlings[2].stamina = 0.0
+	var swimmer := _swimmer(beach, sea, Vector2(-1.0, Sea.break_line(-1.0) + 2.0))
 	night.time = Night.SUNRISE - 0.05
 	clutch.advance(0.1)
 	var causes := clutch.hatchlings.map(func(h: Hatchling) -> Hatchling.Cause: return h.cause)
@@ -379,8 +404,135 @@ func _test_sunrise(beach: Beach, sea: Sea) -> void:
 			"at sunrise those still on the beach are lost: in a hole, in fishing line, in the open (%s)" % [causes])
 	_check(clutch.remaining() == 0 and clutch.lost_by.get(Hatchling.Cause.SUN, 0) == 1,
 			"the clutch counts each cause")
+	# A hatchling already in the surf is not on the hot sand.
+	var group: Array[Hatchling] = [swimmer]
+	clutch.hatchlings.append_array(group)
+	clutch.call("_sunrise")
+	_check(swimmer.is_swimming(), "the sunrise spares a hatchling already in the surf")
 	clutch.free()
 	night.free()
+	_lights.lights_on = true
+
+
+## A hatchling already swimming at [param p], facing the sea.
+func _swimmer(beach: Beach, sea: Sea, p: Vector2) -> Hatchling:
+	var h := Hatchling.new(beach, sea, _lights, p, 0.0)
+	h.state = Hatchling.State.SWIMMING
+	h.height = sea.surface_at(p.x, p.y)
+	return h
+
+
+## Steps [param h] with the sea's clock running, swimming at full throttle and
+## diving when [param dive] (a function of the hatchling) says so, for up to
+## [param seconds] or until it is no longer swimming. Returns the time taken.
+func _swim(h: Hatchling, sea: Sea, seconds: float, dive: Callable, pilot: RefCounted = null,
+		fish: PredatorFish = null) -> float:
+	var dt := 1.0 / 60.0
+	var t := 0.0
+	var one: Array[Hatchling] = [h]
+	while t < seconds and (h.is_swimming() or h.is_crawling()):
+		sea.time += dt
+		if pilot != null:
+			pilot.update(dt)
+		else:
+			h.throttle = 1.0
+			h.steer = 0.0
+			h.sprint = dive.call(h)
+		h.step(dt)
+		if fish != null:
+			fish.advance(dt, one)
+		t += dt
+	return t
+
+
+func _test_surf(beach: Beach, sea: Sea) -> void:
+	_lights.lights_on = false
+	var x := 1.0
+	var line := Sea.break_line(x)
+	var never := func(_h: Hatchling) -> bool: return false
+	var on_time := func(h: Hatchling) -> bool: return TurtleControllers.wave_coming(h, 0.0)
+	# Right at the break line as the wave comes down.
+	var results := {}
+	for kind in ["still", "diving"]:
+		var h := _swimmer(beach, sea, Vector2(x, line + 0.5))
+		_set_phase(sea, Sea.HIT_START - 0.04)
+		var start := h.pos.y
+		var dive: Callable = never if kind == "still" else on_time
+		var dt := 1.0 / 60.0
+		for k in 150:
+			sea.time += dt
+			h.throttle = 0.0
+			h.sprint = dive.call(h)
+			h.step(dt)
+		results[kind] = [h.tumbles, h.pos.y - start]
+	_check(results["still"][0] == 1 and results["still"][1] > 1.5,
+			"a breaking wave rolls over a hatchling that does not dive and carries it back (%.1f m)" % results["still"][1])
+	_check(results["diving"][0] == 0 and results["diving"][1] < results["still"][1] * 0.5,
+			"diving under the breaking wave lets it pass over (%.1f m back)" % results["diving"][1])
+
+	# The surf only counts as the sea once the hatchling is past it.
+	var swimmer := _swimmer(beach, sea, Vector2(x, line + 4.0))
+	var reached := [false, 0.0]
+	var on_reached := func() -> void:
+		reached[0] = true
+		reached[1] = swimmer.pos.y
+	swimmer.reached_sea.connect(on_reached)
+	_set_phase(sea, 0.5)
+	var took := _swim(swimmer, sea, 120.0, on_time)
+	swimmer.reached_sea.disconnect(on_reached)
+	_check(reached[0] and reached[1] < Sea.safe_line(swimmer.pos.x) + 0.05 and reached[1] > Sea.safe_line(swimmer.pos.x) - 0.1,
+			"a swimmer reaches the sea only once it is past the breakers (%.1f m)" % reached[1])
+	# Diving at the right moment gets through far quicker.
+	var plodder := _swimmer(beach, sea, Vector2(x, line + 4.0))
+	_set_phase(sea, 0.5)
+	var plodded := _swim(plodder, sea, 200.0, never)
+	_check(plodder.tumbles >= 1 and plodded > took + 6.0,
+			"never diving, the waves roll it over and hold it back (%.0f s vs %.0f s, %d tumbles)" % [plodded, took, plodder.tumbles])
+
+	# Hatchlings in the shallows are washed in and out, and crawl again on sand.
+	var washed := _swimmer(beach, sea, Vector2(x, -24.0))
+	_set_phase(sea, Sea.RUNUP_END - 0.01)
+	var crawled := false
+	var dt := 1.0 / 60.0
+	for k in 300:
+		sea.time += dt
+		washed.throttle = 0.0
+		washed.step(dt)
+		crawled = crawled or washed.is_crawling()
+	_check(crawled, "left behind by the backwash on the sand, a hatchling crawls again")
+	_lights.lights_on = true
+
+
+func _test_fish(beach: Beach, sea: Sea) -> void:
+	_lights.lights_on = false
+	var fish := PredatorFish.new()
+	fish.sea = sea
+	root.add_child(fish)
+	var results := {}
+	for kind in ["straight", "breaking away"]:
+		fish.build()
+		var f: PredatorFish.Fish = fish.fish[1]
+		for other in fish.fish:
+			if other != f:
+				other.mode = PredatorFish.Mode.DEEP
+				other.timer = 1e9
+		var x := f.home_x
+		f.pos = Vector2(x, Sea.safe_line(x) + 1.0)
+		f.heading = PI * 0.5
+		var h := _swimmer(beach, sea, Vector2(x + 0.3, Sea.break_line(x) - 0.4))
+		_set_phase(sea, 0.6)
+		var pilot: RefCounted = null
+		if kind == "breaking away":
+			pilot = TurtleControllers.Autopilot.new(h, beach, null, null, fish)
+		var never := func(_h: Hatchling) -> bool: return false
+		_swim(h, sea, 30.0, never, pilot, fish)
+		results[kind] = h
+	_check(results["straight"].cause == Hatchling.Cause.FISH,
+			"a fish catches a hatchling swimming straight past it (ended %s)" % Hatchling.State.keys()[results["straight"].state])
+	_check(results["breaking away"].state == Hatchling.State.IN_SEA,
+			"turning hard and diving as the fish charges gets away (ended %s, %s)" % [
+				Hatchling.State.keys()[results["breaking away"].state], Hatchling.Cause.keys()[results["breaking away"].cause]])
+	fish.free()
 	_lights.lights_on = true
 
 
@@ -402,7 +554,7 @@ func _run_one(beach: Beach, sea: Sea, pilot_kind: String) -> Hatchling:
 	sea.time = 0.0
 	while (h.is_active() or h.state == Hatchling.State.BURIED) and elapsed < 300.0:
 		sea.time += dt
-		if h.is_crawling():
+		if h.can_move():
 			pilot.update(dt)
 		h.step(dt)
 		elapsed += dt
@@ -413,8 +565,10 @@ func _test_single_runs(beach: Beach, sea: Sea) -> void:
 	_lights.lights_on = true
 	var smart := _run_one(beach, sea, "smart")
 	_check(smart.state == Hatchling.State.IN_SEA, "steering for the sea gets past the lights")
-	_check(smart.crawl_time > 60.0 and smart.crawl_time < 180.0,
-			"the crawl lasts one to three minutes (%.0f s)" % smart.crawl_time)
+	var on_sand := smart.crawl_time - smart.swim_time
+	_check(on_sand > 60.0 and on_sand < 180.0, "the crawl lasts one to three minutes (%.0f s)" % on_sand)
+	_check(smart.swim_time > 15.0 and smart.swim_time < 50.0,
+			"the swim out through the surf takes under a minute (%.0f s)" % smart.swim_time)
 	var sprinter := _fresh(beach, sea, Beach.NEST, 0.0)
 	var worn_out := _drive(sprinter, 30.0, true, func(x: Hatchling) -> bool: return x.tired)
 	_check(worn_out > 10.0 and worn_out < 20.0, "a hatchling that sprints without a break has to rest (after %.1f s)" % worn_out)
@@ -448,7 +602,10 @@ func _test_hazard_runs(beach: Beach, sea: Sea) -> void:
 		root.add_child(birds)
 		var h := Hatchling.new(beach, sea, _lights, case[0], 0.0)
 		h.emerge()
-		var pilot := TurtleControllers.Autopilot.new(h, beach, crabs, birds)
+		var fish := PredatorFish.new()
+		fish.sea = sea
+		root.add_child(fish)
+		var pilot := TurtleControllers.Autopilot.new(h, beach, crabs, birds, fish)
 		var one: Array[Hatchling] = [h]
 		var dt := 1.0 / 60.0
 		var elapsed := 0.0
@@ -456,16 +613,18 @@ func _test_hazard_runs(beach: Beach, sea: Sea) -> void:
 			sea.time += dt
 			night.advance(dt)
 			h.heat = night.heat()
-			if h.is_crawling():
+			if h.can_move():
 				pilot.update(dt)
 			h.step(dt)
 			crabs.advance(dt, one)
 			birds.advance(dt, one)
+			fish.advance(dt, one)
 			elapsed += dt
-		_check(h.state == Hatchling.State.IN_SEA, "the smart autopilot gets past holes, crabs and gulls from %s (ended %s, %s, at %s after %.0f s)" % [
+		_check(h.state == Hatchling.State.IN_SEA, "the smart autopilot gets past holes, crabs, gulls, waves and fish from %s (ended %s, %s, at %s after %.0f s)" % [
 				case[0], Hatchling.State.keys()[h.state], Hatchling.Cause.keys()[h.cause], h.pos, elapsed])
 		crabs.free()
 		birds.free()
+		fish.free()
 		night.free()
 		_lights.sea_boost = 1.0
 
@@ -491,6 +650,10 @@ func _run_clutch(beach: Beach, sea: Sea, lights_on: bool) -> Clutch:
 	birds.night = night
 	clutch.add_child(birds)
 	clutch.birds = birds
+	var fish := PredatorFish.new()
+	fish.sea = sea
+	clutch.add_child(fish)
+	clutch.fish = fish
 	root.add_child(clutch)
 	clutch.setup(60, 4, Beach.NESTS)
 	clutch.make_sibling(clutch.hatchlings[0])
@@ -513,6 +676,10 @@ func _test_clutch(beach: Beach, sea: Sea) -> void:
 			"with the lights off, most siblings reach the sea (%d/60)" % dark.reached)
 	var predators: int = dark.lost_by.get(Hatchling.Cause.CRAB, 0) + dark.lost_by.get(Hatchling.Cause.BIRD, 0)
 	_check(predators >= 2 and predators <= 15, "crabs and gulls take some (%d/60)" % predators)
+	var to_fish: int = dark.lost_by.get(Hatchling.Cause.FISH, 0)
+	var entered: int = dark.reached + to_fish
+	_check(to_fish >= 1 and to_fish <= entered * 0.15,
+			"fish take a few of those that swim out (%d of %d)" % [to_fish, entered])
 	var lit := _run_clutch(beach, sea, true)
 	_check(lit.reached >= 6 and lit.reached <= 22,
 			"with the lights on, most are drawn away or lost (%d/60 reached the sea)" % lit.reached)

@@ -36,6 +36,7 @@ const STRIDE := 20
 @export var night: Night
 @export var crabs: GhostCrabs
 @export var birds: Seabirds
+@export var fish: PredatorFish
 
 var hatchlings: Array[Hatchling] = []
 ## The hatchling the player controls; drawn by the player's own turtle node.
@@ -93,7 +94,7 @@ func setup(size: int, seed_value: int, nests: Array[Vector2]) -> void:
 		h.reached_sea.connect(_on_reached_sea)
 		h.lost.connect(_on_lost)
 		hatchlings.append(h)
-		_brains.append(null if i == 0 else TurtleControllers.Sibling.new(h, beach, _rng.randi()))
+		_brains.append(null if i == 0 else TurtleControllers.Sibling.new(h, beach, _rng.randi(), fish))
 		if i == 0:
 			_emerge_at[i] = 0.0
 		elif k == 0:
@@ -125,7 +126,7 @@ func prewarm() -> void:
 				if _clock < _emerge_at[i]:
 					continue
 				h.emerge()
-			if _brains[i] != null and h.is_crawling():
+			if _brains[i] != null and h.can_move():
 				_brains[i].update(dt)
 			h.step(dt)
 		_separate()
@@ -146,15 +147,17 @@ func set_player(h: Hatchling) -> void:
 func make_sibling(h: Hatchling) -> void:
 	if h == player:
 		player = null
-	_brains[h.id] = TurtleControllers.Sibling.new(h, beach, _rng.randi())
+	_brains[h.id] = TurtleControllers.Sibling.new(h, beach, _rng.randi(), fish)
 
 
-## Hatchlings still on their way: emerging, crawling, or not yet out of the nest.
+## Hatchlings still on their way: not yet out of the nest, on the beach, or in
+## the surf.
 func remaining() -> int:
 	return hatchlings.size() - reached - lost
 
 
-## The sibling still on the beach nearest to [param p], or null.
+## The sibling still on its way nearest to [param p] (on the beach or in the
+## surf), or null.
 func nearest_active(p: Vector2) -> Hatchling:
 	var best: Hatchling = null
 	var best_score := INF
@@ -163,7 +166,7 @@ func nearest_active(p: Vector2) -> Hatchling:
 			continue
 		var score := INF
 		match h.state:
-			Hatchling.State.CRAWLING:
+			Hatchling.State.CRAWLING, Hatchling.State.SWIMMING:
 				score = h.pos.distance_squared_to(p)
 			Hatchling.State.EMERGING:
 				score = h.pos.distance_squared_to(p) + 25.0
@@ -210,7 +213,7 @@ func advance(delta: float) -> void:
 		h.heat = heat
 		while dt > 0.0:
 			var sub := minf(dt, MAX_STEP)
-			if _brains[i] != null and h.is_crawling():
+			if _brains[i] != null and h.can_move():
 				_brains[i].update(sub)
 			h.step(sub)
 			dt -= sub
@@ -220,16 +223,19 @@ func advance(delta: float) -> void:
 		crabs.advance(delta, hatchlings)
 	if birds != null:
 		birds.advance(delta, hatchlings)
+	if fish != null:
+		fish.advance(delta, hatchlings)
 	if night != null and night.has_risen() and not _sun_up:
 		_sun_up = true
 		_sunrise()
 
 
 ## The sun is up: every hatchling still on the beach is lost, to the heat, or to
-## the hole or the fishing line that held it until now.
+## the hole or the fishing line that held it until now. Those already in the
+## surf carry on.
 func _sunrise() -> void:
 	for h in hatchlings:
-		if h.is_active() or h.state == Hatchling.State.BURIED:
+		if h.is_on_beach() or h.state == Hatchling.State.BURIED:
 			var why := Hatchling.Cause.SUN
 			if h.tangle > 0.0:
 				why = Hatchling.Cause.TANGLED
@@ -332,7 +338,7 @@ func _process(_delta: float) -> void:
 		buffer[o + 9] = b.y.z
 		buffer[o + 10] = b.z.z
 		buffer[o + 11] = t.origin.z
-		var mode := TurtleModel.Mode.SWIM if h.state == Hatchling.State.IN_SEA \
+		var mode := TurtleModel.Mode.SWIM if h.state == Hatchling.State.SWIMMING or h.state == Hatchling.State.IN_SEA \
 				else (TurtleModel.Mode.REST if h.tired else TurtleModel.Mode.CRAWL)
 		# buffer[o + 12 .. 15] is the instance colour, left white.
 		buffer[o + 16] = fposmod(h.stroke, 1.0)

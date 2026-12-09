@@ -9,6 +9,12 @@ enum Mode { TITLE, FOLLOW, OUTRO, OVERVIEW, HOLD }
 const BACK := 0.3
 const UP := 0.085
 const LOOK_AHEAD := 0.9
+## In the water the camera sits further back and higher, to see the waves
+## coming and the fish in the water ahead, and rides the swell more lazily.
+const WET_BACK := 0.55
+const WET_UP := 0.18
+const WET_LOOK_AHEAD := 1.8
+const WATER_CLEARANCE := 0.06
 const MIN_CLEARANCE := 0.035
 const BLEND_TIME := 2.5
 ## Title shot, relative to the nest.
@@ -30,6 +36,8 @@ var sea: Sea
 
 var _yaw := 0.0
 var _blend := 0.0
+## 0 on the sand, 1 in the water (eased).
+var _wet := 0.0
 var _clock := 0.0
 var _eye := Vector3.ZERO
 var _look := Vector3.ZERO
@@ -88,7 +96,10 @@ func hold(distance := 0.5, rise := 0.2) -> void:
 func _follow_points() -> Array[Vector3]:
 	var forward := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 	var target := turtle.global_position
-	return [target - forward * BACK + Vector3.UP * UP, target + forward * LOOK_AHEAD + Vector3.UP * 0.02]
+	var back := lerpf(BACK, WET_BACK, _wet)
+	var up := lerpf(UP, WET_UP, _wet)
+	var ahead := lerpf(LOOK_AHEAD, WET_LOOK_AHEAD, _wet)
+	return [target - forward * back + Vector3.UP * up, target + forward * ahead + Vector3.UP * 0.02]
 
 
 func _nest_point() -> Vector3:
@@ -113,14 +124,21 @@ func _process(delta: float) -> void:
 			_look = _title_look()
 		Mode.FOLLOW:
 			_blend = minf(1.0, _blend + delta / BLEND_TIME)
-			_yaw = lerp_angle(_yaw, turtle.heading(), 1.0 - exp(-3.0 * delta))
+			_wet = move_toward(_wet, 1.0 if turtle.is_wet() else 0.0, delta / 1.5)
+			# A wave rolling the hatchling over does not spin the view with it.
+			if not turtle.is_tumbling():
+				_yaw = lerp_angle(_yaw, turtle.heading(), 1.0 - exp(-3.0 * delta))
 			var eye_look := _follow_points()
 			var eye := eye_look[0]
 			var look := eye_look[1]
 			var k := smoothstep(0.0, 1.0, _blend)
 			var follow_rate := 1.0 - exp(-9.0 * delta)
+			var old_y := _eye.y
 			_eye = _eye.lerp(_title_eye().lerp(eye, k), follow_rate if k >= 1.0 else 1.0)
 			_look = _look.lerp(_title_look().lerp(look, k), follow_rate if k >= 1.0 else 1.0)
+			if k >= 1.0 and _wet > 0.0:
+				# Ride the swell up and down more slowly than the hatchling does.
+				_eye.y = lerpf(_eye.y, lerpf(old_y, eye.y, 1.0 - exp(-5.0 * delta)), _wet)
 		Mode.OUTRO:
 			var target := turtle.global_position
 			var eye := target + Vector3(0.0, 0.6, 1.4)
@@ -140,7 +158,9 @@ func _process(delta: float) -> void:
 			_look = _look.lerp(turtle.global_position, 1.0 - exp(-4.0 * delta))
 	var ground := beach.height_at(_eye.x, _eye.z) + MIN_CLEARANCE
 	if mode == Mode.OUTRO or mode == Mode.OVERVIEW:
-		ground = maxf(ground, sea.level() + 0.08)
+		ground = maxf(ground, sea.surface_at(_eye.x, _eye.z) + 0.08)
+	elif _wet > 0.0 or mode == Mode.HOLD:
+		ground = maxf(ground, sea.surface_at(_eye.x, _eye.z) + WATER_CLEARANCE)
 	_eye.y = maxf(_eye.y, ground)
 	_place(_eye, _look)
 
